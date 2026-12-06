@@ -1,0 +1,370 @@
+"""One player program: text interface, socket, timers, machine player, timeline.
+
+The main loop runs on the main thread (Matplotlib needs it). It polls:
+  * messages from the peer (socket reader thread -> queue)
+  * lines typed by the human (stdin reader thread -> queue) or a script
+  * the response timer (Rule 3) and the WAIT grace period
+  * the live timeline window
+Every local move is sent to the peer and applied to the local engine; every
+peer move is applied the same way, so both engines stay identical.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import queue
+import sys
+import threading
+import time
+from collections import deque
+from dataclasses import dataclass, field
+from typing import Deque, Dict, List, Optional
+
+from .game import GameEngine, IllegalMove, other
+from .machine import MachineConfig, MachinePlayer
+from .net import CLOSED, Connection
+from .protocol import PROTOCOL_VERSION, Packet, packet_message, parse_packet_input
+
+HELP = """\
+commands
+  seq ack rwnd len   send a packet, e.g.  10 20 100 5   (or seq=10 ack=20 rwnd=100 len=5)
+  ERROR              claim that the last packet was impossible (instead of a packet)
+  WAIT               only when the other side's window is closed: hand the turn back
+  score              show the score          log     show all events
+  graph              save the timeline PNG  help    this text
+  quit               end the game (both programs stop)
+script-only: "sleep N" pauses N seconds before the next line (to test the time limit)
+"""
+
+
+@dataclass
+class Settings:
+    role: str  # server | client
+    host: str = "127.0.0.1"
+    port: int = 5050
+    player: str = "human"  # human | machine
+    timeout: float = 60.0
+    wait_grace: float = 5.0
+    machine: MachineConfig = field(default_factory=MachineConfig)
+    machine_delay: float = 0.8
+    script: Optional[str] = None
+    script_delay: float = 0.3
+    out_dir: Optional[str] = None
+    graph: bool = True
+
+
+class App:
+    def __init__(self, settings: Settings):
+        self.s = settings
+        self.me = "A" if settings.role == "server" else "B"
+        self.peer = other(self.me)
+        self.engine = GameEngine()
+        self.conn: Optional[Connection] = None
+        self.machine = MachinePlayer(self.me, settings.machine) if settings.player == "machine" else None
+        self.lines: "queue.Queue[str]" = queue.Queue()
+        self.script: Deque[str] = deque()
+        self.hold_until = 0.0
+        self.turn_started = time.monotonic()
+        self.prompted_for = -1
+        self.hash_at: Dict[int, str] = {0: self.engine.history_hash()}
+        self.running = True
+        self.timeline = None
+        self.mode = "?"
+        out_dir = settings.out_dir or os.path.join("runs", time.strftime("%Y%m%d-%H%M%S") + f"-{self.me}")
+        os.makedirs(out_dir, exist_ok=True)
+        self.out_dir = out_dir
+        self.log_file = open(os.path.join(out_dir, "game.log"), "w", encoding="utf-8")
+
+    # ------------------------------------------------------------------
+    # output
+    # ------------------------------------------------------------------
+    def say(self, text: str = "") -> None:
+        print(text, flush=True)
+        self.log_file.write(text + "\n")
+        self.log_file.flush()
+
+    def describe(self, n: int, side: str, kind: str, packet: Optional[Packet] = None) -> str:
+        arrow = f"{side} -> {other(side)}"
+        who = " (you)" if side == self.me else ""
+        if kind == "PKT":
+            body = packet.short()
+        elif kind == "WAIT":
+            body = "WAIT  (window closed, turn goes back)"
+        elif kind == "ERROR":
+            body = "ERROR"
+        else:
+            body = kind
+        return f"#{n:<3} {arrow}{who:6}  {body:38}  [score {self.engine.score_text()}]"
+
+    # ------------------------------------------------------------------
+    # setup
+    # ------------------------------------------------------------------
+    def connect(self) -> None:
+        if self.s.role == "server":
+            self.say(f"[server / player A] listening on {self.s.host}:{self.s.port} ...")
+            self.conn = Connection.listen(self.s.host, self.s.port)
+        else:
+            self.say(f"[client / player B] connecting to {self.s.host}:{self.s.port} ...")
+            self.conn = Connection.connect(self.s.host, self.s.port)
+        hello = {"type": "HELLO", "version": PROTOCOL_VERSION, "player": self.s.player,
+                 "timeout": self.s.timeout, "wait_grace": self.s.wait_grace}
+        self.conn.send(hello)
+        peer_hello = self.conn.incoming.get(timeout=30)
+        if peer_hello.get("type") != "HELLO":
+            raise SystemExit(f"expected HELLO, got {peer_hello}")
+        if self.s.role == "client":  # the server's time settings are used by both sides
+            self.s.timeout = float(peer_hello["timeout"])
+            self.s.wait_grace = float(peer_hello["wait_grace"])
+        players = {self.me: self.s.player, self.peer: peer_hello.get("player", "human")}
+        self.mode = "auto" if "machine" in players.values() else "two-player"
+        self.say(f"connected. mode: {self.mode}  (A: {players['A']}, B: {players['B']})")
+        self.say(f"you are player {self.me}. response time limit: {self.s.timeout:g} s. A sends first.")
+        if self.machine:
+            self.say(f"machine switches: traps={'on' if self.s.machine.traps else 'off'}, "
+                     f"pretend loss={'on' if self.s.machine.loss else 'off'}")
+        self.say(f"start: seq=0 ack=0 rwnd=100 on both sides, score {self.engine.score_text()}")
+        self.say("type 'help' for commands" if not self.machine else "")
+
+    def start_input(self) -> None:
+        if self.s.script:
+            with open(self.s.script, encoding="utf-8") as fh:
+                for raw in fh:
+                    line = raw.split("#", 1)[0].strip()
+                    if line:
+                        self.script.append(line)
+        elif not self.machine:
+            def reader():
+                for line in sys.stdin:
+                    self.lines.put(line.strip())
+                self.lines.put("quit")
+            threading.Thread(target=reader, daemon=True).start()
+
+    # ------------------------------------------------------------------
+    # main loop
+    # ------------------------------------------------------------------
+    def run(self) -> None:
+        self.connect()
+        self.start_input()
+        if self.s.graph:
+            from .timeline import Timeline
+            self.timeline = Timeline(self.engine, me=self.me, live=True, title=f"TCP Game ({self.mode})")
+        try:
+            while self.running:
+                self.poll_network()
+                if not self.running:
+                    break
+                self.poll_input()
+                self.poll_turn()
+                self.poll_timer()
+                if self.timeline is not None:
+                    self.timeline.refresh()
+                time.sleep(0.03)
+        except KeyboardInterrupt:
+            self.say("interrupted")
+            self.send({"type": "BYE"})
+        finally:
+            self.finish()
+
+    def finish(self) -> None:
+        self.say(f"game over. final score {self.engine.score_text()}")
+        with open(os.path.join(self.out_dir, "events.json"), "w", encoding="utf-8") as fh:
+            json.dump({"score": self.engine.score, "events": [e.to_dict() for e in self.engine.events]}, fh, indent=1)
+        try:
+            from .timeline import Timeline
+            path = Timeline(self.engine, me=self.me, live=False).save(os.path.join(self.out_dir, "timeline.png"))
+            self.say(f"timeline saved: {path}")
+        except Exception as exc:  # the game result must never be lost because of the graph
+            self.say(f"could not save the timeline: {exc}")
+        self.say(f"log saved: {os.path.join(self.out_dir, 'game.log')}")
+        self.log_file.close()
+        if self.conn:
+            self.conn.close()
+
+    def send(self, message: dict) -> None:
+        try:
+            if self.conn:
+                self.conn.send(message)
+        except OSError:
+            pass
+
+    # ------------------------------------------------------------------
+    # applying moves (local and remote use the same path)
+    # ------------------------------------------------------------------
+    def apply(self, side: str, kind: str, packet: Optional[Packet] = None) -> None:
+        n = self.engine.next_n
+        if kind == "PKT":
+            notes = self.engine.send_packet(side, packet)
+        elif kind == "ERROR":
+            notes = self.engine.send_error(side)
+        elif kind == "WAIT":
+            notes = self.engine.send_wait(side)
+        else:
+            notes = self.engine.timeout(side)
+        if kind == "TIMEOUT":
+            self.say(f"#{n:<3} TIMEOUT: {side} did not respond within {self.s.timeout:g} s")
+        else:
+            self.say(self.describe(n, side, kind, packet))
+        for note in notes:
+            self.say("   >>> " + note)
+        self.hash_at[len(self.engine.events)] = self.engine.history_hash()
+        if notes:
+            self.send({"type": "RESULT", "n": len(self.engine.events), "score": self.engine.score,
+                       "hash": self.engine.history_hash()})
+        self.turn_started = time.monotonic()
+
+    def local_move(self, kind: str, packet: Optional[Packet] = None) -> None:
+        n = self.engine.next_n
+        if kind == "PKT":
+            message = packet_message(n, packet)
+        elif kind == "TIMEOUT":
+            message = {"type": "TIMEOUT", "n": n, "side": self.me}
+        else:
+            message = {"type": kind, "n": n}
+        self.send(message)
+        self.apply(self.me, kind, packet)
+
+    # ------------------------------------------------------------------
+    def poll_network(self) -> None:
+        while True:
+            try:
+                msg = self.conn.incoming.get_nowait()
+            except queue.Empty:
+                return
+            kind = msg["type"]
+            if kind in (CLOSED, "BYE"):
+                self.say(f"the other player ended the game." if kind == "BYE" else "connection closed.")
+                self.running = False
+                return
+            if kind == "__bad__":
+                self.reject(f"unreadable message ignored: {msg['error']}")
+                continue
+            if kind == "RESULT":
+                self.check_result(msg)
+                continue
+            if kind == "HELLO":
+                continue
+            if msg.get("n") != self.engine.next_n:
+                self.reject(f"out-of-step message ignored (event #{msg.get('n')}, expected #{self.engine.next_n})")
+                continue
+            try:
+                if kind == "PKT":
+                    self.apply(self.peer, "PKT", Packet.from_fields(msg))
+                elif kind in ("ERROR", "WAIT"):
+                    self.apply(self.peer, kind)
+                elif kind == "TIMEOUT":
+                    self.apply(msg.get("side", self.peer), "TIMEOUT")
+            except IllegalMove as exc:
+                # FAQ: should not happen in a turn-based game; handle it gracefully
+                self.reject(f"move not allowed now, ignored: {exc}")
+
+    def reject(self, reason: str) -> None:
+        """Handle a bad message gracefully: do not apply it, tell the other program why."""
+        self.say(f"!! {reason}")
+        self.send({"type": "RESULT", "n": len(self.engine.events), "score": self.engine.score,
+                   "hash": self.engine.history_hash(), "reject": reason})
+
+    def check_result(self, msg: dict) -> None:
+        if "reject" in msg:
+            self.say(f"!! the other program could not read one of our messages: {msg['reject']}")
+        local = self.hash_at.get(msg["n"])
+        if local is None or local == msg["hash"]:
+            return
+        self.say(f"!! score/state mismatch after event #{msg['n']}: other side {msg['score']}, here {self.engine.score}")
+        if self.s.role == "client":
+            self.engine.score = {"A": msg["score"]["A"], "B": msg["score"]["B"]}
+            self.say(f"   score taken from the server: {self.engine.score_text()}")
+
+    # ------------------------------------------------------------------
+    def my_turn(self) -> bool:
+        return self.engine.must_send == self.me
+
+    def poll_turn(self) -> None:
+        if not self.my_turn() or not self.running:
+            return
+        if self.machine:
+            if time.monotonic() - self.turn_started >= self.s.machine_delay:
+                kind, packet = self.machine.decide(self.engine)
+                self.local_move(kind, packet)
+            return
+        if self.prompted_for != self.engine.next_n:
+            self.prompted_for = self.engine.next_n
+            if self.engine.can_wait(self.me):
+                self.say(f"-- your turn ({self.me}): the other side's window is closed, you cannot send data. "
+                         f"ERROR if the last packet was impossible, else WAIT (automatic in {self.s.wait_grace:g} s)")
+            elif self.engine.probe_allowed(self.me):
+                self.say(f"-- your turn ({self.me}): both windows are closed; you may send a 1-byte probe, or ERROR")
+            else:
+                self.say(f"-- your turn ({self.me}): enter seq ack rwnd len, or ERROR")
+        if self.engine.can_wait(self.me) and time.monotonic() - self.turn_started >= self.s.wait_grace:
+            if not (self.script and self.script[0].upper() in ("ERROR", "WAIT")):
+                self.local_move("WAIT")
+
+    def poll_input(self) -> None:
+        if self.s.script and not self.script and self.my_turn() and not self.engine.can_wait(self.me):
+            self.say("(script finished)")
+            self.send({"type": "BYE"})
+            self.running = False
+            return
+        if self.script:
+            if not self.my_turn() or time.monotonic() < self.hold_until:
+                return
+            if time.monotonic() - self.turn_started < self.s.script_delay:
+                return
+            if self.engine.can_wait(self.me) and self.script[0].upper() not in ("ERROR", "WAIT"):
+                return  # window closed: the automatic WAIT comes after the grace period
+            line = self.script.popleft()
+            if line.lower().startswith("sleep"):
+                self.hold_until = time.monotonic() + float(line.split()[1])
+                self.say(f"   (script: no response for {line.split()[1]} s)")
+                return
+            self.say(f"> {line}")
+            self.handle_line(line)
+            return
+        while True:
+            try:
+                line = self.lines.get_nowait()
+            except queue.Empty:
+                return
+            if line:
+                self.log_file.write(f"> {line}\n")
+                self.handle_line(line)
+
+    def handle_line(self, line: str) -> None:
+        word = line.strip().lower()
+        if word in ("help", "?"):
+            self.say(HELP)
+        elif word == "score":
+            self.say(f"score {self.engine.score_text()}   next to send: {self.engine.must_send}")
+        elif word == "log":
+            for e in self.engine.events:
+                self.say("   " + json.dumps(e.to_dict()))
+        elif word == "graph":
+            from .timeline import Timeline
+            path = Timeline(self.engine, me=self.me, live=False).save(os.path.join(self.out_dir, "timeline.png"))
+            self.say(f"timeline saved: {path}")
+        elif word in ("quit", "exit"):
+            self.send({"type": "BYE"})
+            self.running = False
+        elif not self.my_turn():
+            self.say(f"!! not your turn: waiting for {self.peer}")
+        elif word == "error":
+            self.local_move("ERROR")
+        elif word == "wait":
+            if self.engine.can_wait(self.me):
+                self.local_move("WAIT")
+            else:
+                self.say("!! WAIT is only possible when the other side's window is closed")
+        else:
+            try:
+                packet = parse_packet_input(line)
+            except ValueError as exc:
+                self.say(f"!! {exc}   (type 'help')")
+                return
+            self.local_move("PKT", packet)
+
+    def poll_timer(self) -> None:
+        if not self.running or self.engine.timer_side() != self.me or self.machine:
+            return
+        if time.monotonic() - self.turn_started >= self.s.timeout:
+            self.local_move("TIMEOUT")

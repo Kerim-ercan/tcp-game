@@ -1,0 +1,8 @@
+0 10 100 20
+20 10 100 5      # pretend packet 3 was lost: ack 10 again (1st duplicate)
+25 10 100 5      # out of order: 2nd duplicate
+30 10 100 5      # 3rd duplicate
+35 20 100 5      # the retransmission is accepted
+40 30 100 5      # ack advances only as retransmitted data arrives
+45 40 100 5
+50 50 100 5

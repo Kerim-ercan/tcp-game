@@ -1,0 +1,96 @@
+[client / player B] connecting to 127.0.0.1:5090 ...
+connected. mode: two-player  (A: human, B: human)
+you are player B. response time limit: 3 s. A sends first.
+start: seq=0 ack=0 rwnd=100 on both sides, score A 0 : 0 B
+type 'help' for commands
+#1   A -> B        seq=0 ack=0 rwnd=100 len=10             [score A 0 : 0 B]
+-- your turn (B): enter seq ack rwnd len, or ERROR
+> 0 10 100 20
+#2   B -> A (you)  seq=0 ack=10 rwnd=100 len=20            [score A 0 : 0 B]
+#3   A -> B        seq=10 ack=20 rwnd=100 len=10           [score A 0 : 0 B]
+-- your turn (B): enter seq ack rwnd len, or ERROR
+> 20 20 100 10
+#4   B -> A (you)  seq=20 ack=20 rwnd=100 len=10           [score A 0 : 0 B]
+#5   A -> B        seq=20 ack=30 rwnd=100 len=10           [score A 0 : 0 B]
+-- your turn (B): enter seq ack rwnd len, or ERROR
+> 30 20 100 5
+#6   B -> A (you)  seq=30 ack=20 rwnd=100 len=5            [score A 0 : 0 B]
+#7   A -> B        seq=30 ack=35 rwnd=100 len=10           [score A 0 : 0 B]
+-- your turn (B): enter seq ack rwnd len, or ERROR
+> 35 20 100 5
+#8   B -> A (you)  seq=35 ack=20 rwnd=100 len=5            [score A 0 : 0 B]
+#9   A -> B        seq=40 ack=40 rwnd=100 len=10           [score A 0 : 0 B]
+-- your turn (B): enter seq ack rwnd len, or ERROR
+> 40 20 100 5
+#10  B -> A (you)  seq=40 ack=20 rwnd=100 len=5            [score A 0 : 0 B]
+#11  A -> B        seq=20 ack=45 rwnd=100 len=10           [score A 0 : 0 B]
+-- your turn (B): enter seq ack rwnd len, or ERROR
+> 45 30 100 5
+#12  B -> A (you)  seq=45 ack=30 rwnd=100 len=5            [score A 0 : 0 B]
+#13  A -> B        seq=30 ack=50 rwnd=100 len=10           [score A 0 : 0 B]
+-- your turn (B): enter seq ack rwnd len, or ERROR
+> 50 40 100 5
+#14  B -> A (you)  seq=50 ack=40 rwnd=100 len=5            [score A 0 : 0 B]
+#15  A -> B        seq=40 ack=55 rwnd=100 len=10           [score A 0 : 0 B]
+-- your turn (B): enter seq ack rwnd len, or ERROR
+> 55 50 100 5
+#16  B -> A (you)  seq=55 ack=50 rwnd=100 len=5            [score A 0 : 0 B]
+#17  A -> B        seq=50 ack=60 rwnd=100 len=10           [score A 0 : 0 B]
+-- your turn (B): enter seq ack rwnd len, or ERROR
+> 60 60 100 60
+#18  B -> A (you)  seq=60 ack=60 rwnd=100 len=60           [score A 0 : 0 B]
+#19  A -> B        seq=60 ack=120 rwnd=40 len=10           [score A 0 : 0 B]
+-- your turn (B): enter seq ack rwnd len, or ERROR
+> 120 70 100 40
+#20  B -> A (you)  seq=120 ack=70 rwnd=100 len=40          [score A 0 : 0 B]
+#21  A -> B        seq=70 ack=160 rwnd=0 len=10            [score A 0 : 0 B]
+-- your turn (B): the other side's window is closed, you cannot send data. ERROR if the last packet was impossible, else WAIT (automatic in 1 s)
+> WAIT
+#22  B -> A (you)  WAIT  (window closed, turn goes back)   [score A 0 : 0 B]
+#23  TIMEOUT: A did not respond within 3 s
+   >>> A did not respond in time; A -1  | score A -1 : 0 B
+#24  A -> B        seq=80 ack=160 rwnd=50 len=10           [score A -1 : 0 B]
+-- your turn (B): enter seq ack rwnd len, or ERROR
+> 160 90 100 50
+#25  B -> A (you)  seq=160 ack=90 rwnd=100 len=50          [score A -1 : 0 B]
+#26  A -> B        seq=90 ack=215 rwnd=100 len=10          [score A -1 : 0 B]
+-- your turn (B): enter seq ack rwnd len, or ERROR
+> ERROR
+#27  B -> A (you)  ERROR                                   [score A -1 : 1 B]
+   >>> packet #26 from A was impossible: V4: ack 215 acknowledges bytes never sent (the other side sent bytes 0..209)
+   >>> scenario 1: B caught the impossible packet with ERROR; B +1  | score A -1 : 1 B
+   >>> packets from #26 on are cancelled; A sends again from the last valid state
+#28  A -> B        seq=90 ack=210 rwnd=100 len=10          [score A -1 : 1 B]
+-- your turn (B): enter seq ack rwnd len, or ERROR
+> ERROR
+#29  B -> A (you)  ERROR                                   [score A -1 : 0 B]
+   >>> wrong ERROR by B: no impossible packet was sent; B -1  | score A -1 : 0 B
+-- your turn (B): enter seq ack rwnd len, or ERROR
+> 210 100 100 10
+#30  B -> A (you)  seq=210 ack=100 rwnd=100 len=10         [score A -1 : 0 B]
+#31  A -> B        seq=100 ack=200 rwnd=100 len=10         [score A -1 : 0 B]
+-- your turn (B): enter seq ack rwnd len, or ERROR
+> 220 110 100 10
+#32  B -> A (you)  seq=220 ack=110 rwnd=100 len=10         [score A -1 : 0 B]
+#33  A -> B        ERROR                                   [score A 0 : 0 B]
+   >>> packet #31 from A was impossible: V3: ack 200 is smaller than the previous ack 210
+   >>> scenario 2: B missed it, A reported it with ERROR; A +1  | score A 0 : 0 B
+   >>> packets from #31 on are cancelled; A sends again from the last valid state
+#34  A -> B        seq=100 ack=220 rwnd=100 len=10         [score A 0 : 0 B]
+-- your turn (B): enter seq ack rwnd len, or ERROR
+> 220 110 100 0
+#35  B -> A (you)  seq=220 ack=110 rwnd=100 len=0          [score A 0 : 0 B]
+#36  A -> B        seq=110 ack=220 rwnd=100 len=10         [score A 0 : 0 B]
+-- your turn (B): enter seq ack rwnd len, or ERROR
+> 230 120 100 10
+#37  B -> A (you)  seq=230 ack=120 rwnd=100 len=10         [score A -1 : -1 B]
+   >>> packet #35 from B was impossible: V1: length 0 < 1
+   >>> scenario 3: nobody noticed the impossible packet; both -1  | score A -1 : -1 B
+   >>> packets from #35 on are cancelled; B sends again from the last valid state
+-- your turn (B): enter seq ack rwnd len, or ERROR
+> 220 110 100 10
+#38  B -> A (you)  seq=220 ack=110 rwnd=100 len=10         [score A -1 : -1 B]
+the other player ended the game.
+game over. final score A -1 : -1 B
+timeline saved: report/sample_run/B/timeline.png
+log saved: report/sample_run/B/game.log

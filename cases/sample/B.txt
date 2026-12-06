@@ -1,0 +1,19 @@
+0 10 100 20          #2
+20 20 100 10         #4
+30 20 100 5          #6  pretend A's bytes 20-29 were lost: ack 20 (1st duplicate)
+35 20 100 5          #8  out of order for B: 2nd duplicate
+40 20 100 5          #10 3rd duplicate
+45 30 100 5          #12 retransmission accepted
+50 40 100 5          #14
+55 50 100 5          #16
+60 60 100 60         #18 B sends 60 bytes
+120 70 100 40        #20 respects A's 40-byte window (bytes 120-159)
+WAIT                 #22 A advertised rwnd 0: B cannot send data
+160 90 100 50        #25 respects the reopened 50-byte window
+ERROR                #27 B catches A's impossible packet: B +1
+ERROR                #29 wrong ERROR: B -1, B must send a proper packet
+210 100 100 10       #30
+220 110 100 10       #32 B does not notice A's impossible packet
+220 110 100 0        #35 impossible: length 0
+230 120 100 10       #37 B does not report it either: scenario 3, both -1
+220 110 100 10       #38 B sends again from the last valid state

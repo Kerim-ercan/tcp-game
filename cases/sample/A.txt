@@ -1,0 +1,27 @@
+# Sample run: one two-player game that covers all six graded cases.
+# Run with: server --timeout 3 --wait-grace 1 (short limit only for the recording).
+# --- case 1: normal data exchange
+0 0 100 10           #1
+10 20 100 10         #3
+# --- cases 2 and 3: B pretends a loss, three duplicate ACKs, Go-Back-N
+20 30 100 10         #5
+30 35 100 10         #7  new data after the 1st duplicate
+40 40 100 10         #9  new data after the 2nd duplicate
+20 45 100 10         #11 third duplicate received: fast retransmit of bytes 20-29
+30 50 100 10         #13 Go-Back-N: resend bytes 30-39
+40 55 100 10         #15 Go-Back-N: resend bytes 40-49
+# --- case 4: flow control (small window, rwnd 0, time penalty)
+50 60 100 10         #17
+60 120 40 10         #19 A received 60 bytes: small window rwnd 40
+70 160 0 10          #21 A received 40 bytes: rwnd 0
+sleep 4              # B cannot send (WAIT); A does not reopen the window in time: A -1
+80 160 50 10         #24 window update rwnd 50
+# --- case 5: declaring ERROR
+90 215 100 10        #26 impossible: ack 215, B sent only bytes 0..209
+90 210 100 10        #28 A sends again from the last valid state
+# --- case 6: missed error, scenario 2 and scenario 3
+100 200 100 10       #31 impossible: ack 200 < A's previous ack 210
+ERROR                #33 B missed it; A reports it: A +1
+100 220 100 10       #34 A sends again from the last valid state
+110 220 100 10       #36 A does not notice B's impossible packet
+quit

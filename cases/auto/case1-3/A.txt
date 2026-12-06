@@ -1,0 +1,12 @@
+# Auto mode, cases 1-3: human A against the machine B (traps and pretending off,
+# machine length 10). A pretends three times that the machine's data was lost;
+# the machine retransmits after the third duplicate ACK and goes back (Go-Back-N).
+# Expected score 0 : 0
+0 0 100 10
+10 0 100 10      # pretend loss: ack 0 again (1st duplicate)
+20 0 100 10      # 2nd duplicate
+30 0 100 10      # 3rd duplicate -> the machine must retransmit seq 0
+40 10 100 10     # accept the retransmission
+50 20 100 10     # Go-Back-N continues
+60 30 100 10
+quit

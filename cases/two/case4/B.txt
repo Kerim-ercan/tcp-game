@@ -1,0 +1,5 @@
+0 10 100 60
+60 20 100 40     # respects A's small window: bytes 60..99 (ack 60 + rwnd 40)
+WAIT             # A advertised rwnd 0: B cannot send data
+100 40 100 50    # respects the reopened 50-byte window
+150 50 100 10

@@ -1,0 +1,6 @@
+# Case 5 - declaring ERROR (scenario 1) and a wrong ERROR. Expected score 0 : 0
+# (B +1 for the catch, then B -1 for the wrong ERROR)
+0 0 100 10
+10 20 50 10      # impossible: A received 20 bytes, rwnd cannot drop below 80
+10 20 80 10      # A sends again from the last valid state
+quit

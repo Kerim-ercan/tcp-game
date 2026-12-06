@@ -1,0 +1,4 @@
+0 10 100 20
+ERROR            # B catches it: B +1
+ERROR            # wrong ERROR: the packet was valid, B -1, B must send a proper packet
+20 20 100 20

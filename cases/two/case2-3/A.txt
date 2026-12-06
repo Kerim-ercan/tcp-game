@@ -1,0 +1,11 @@
+# Cases 2 and 3 - three duplicate ACKs and Go-Back-N (the project document example,
+# then A resends the data of packets 5 and 7). Expected score 0 : 0
+0 0 100 10
+10 20 100 10
+20 25 100 10     # B pretended that packet 3 was lost; A continues with new data
+30 30 100 10
+10 35 100 10     # third duplicate ACK received: fast retransmit of bytes 10-19
+20 40 100 10     # Go-Back-N: resend the data of packet 5
+30 45 100 10     # ... and of packet 7
+40 50 100 10     # new data again
+quit

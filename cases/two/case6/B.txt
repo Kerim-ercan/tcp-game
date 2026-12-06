@@ -1,0 +1,6 @@
+0 10 100 20
+20 20 100 10     # B does not notice A's impossible packet (cancelled later)
+20 20 100 10
+30 30 100 0      # impossible: length 0
+30 30 100 10     # B does not report it either -> scenario 3, both -1
+30 30 100 10     # B sends again from the last valid state

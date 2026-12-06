@@ -1,0 +1,11 @@
+# Case 6 - missed error (two-player only).
+# Scenario 2: A sends an impossible packet, B misses it, A reports it: A +1.
+# Scenario 3: B sends an impossible packet, nobody notices: both -1.
+# Expected score A 0 : -1 B
+0 0 100 10
+10 25 100 10     # impossible: ack 25 but B sent only bytes 0..19
+ERROR            # B answered normally; A reports its own trap: A +1
+10 20 100 10     # A sends again from the last valid state
+20 30 100 10
+30 30 100 10     # A does not notice B's impossible packet
+quit

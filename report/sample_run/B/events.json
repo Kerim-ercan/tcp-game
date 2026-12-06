@@ -1,0 +1,353 @@
+{
+ "score": {
+  "A": -1,
+  "B": -1
+ },
+ "events": [
+  {
+   "n": 1,
+   "kind": "PKT",
+   "side": "A",
+   "seq": 0,
+   "ack": 0,
+   "rwnd": 100,
+   "len": 10
+  },
+  {
+   "n": 2,
+   "kind": "PKT",
+   "side": "B",
+   "seq": 0,
+   "ack": 10,
+   "rwnd": 100,
+   "len": 20
+  },
+  {
+   "n": 3,
+   "kind": "PKT",
+   "side": "A",
+   "seq": 10,
+   "ack": 20,
+   "rwnd": 100,
+   "len": 10
+  },
+  {
+   "n": 4,
+   "kind": "PKT",
+   "side": "B",
+   "seq": 20,
+   "ack": 20,
+   "rwnd": 100,
+   "len": 10
+  },
+  {
+   "n": 5,
+   "kind": "PKT",
+   "side": "A",
+   "seq": 20,
+   "ack": 30,
+   "rwnd": 100,
+   "len": 10
+  },
+  {
+   "n": 6,
+   "kind": "PKT",
+   "side": "B",
+   "seq": 30,
+   "ack": 20,
+   "rwnd": 100,
+   "len": 5
+  },
+  {
+   "n": 7,
+   "kind": "PKT",
+   "side": "A",
+   "seq": 30,
+   "ack": 35,
+   "rwnd": 100,
+   "len": 10
+  },
+  {
+   "n": 8,
+   "kind": "PKT",
+   "side": "B",
+   "seq": 35,
+   "ack": 20,
+   "rwnd": 100,
+   "len": 5
+  },
+  {
+   "n": 9,
+   "kind": "PKT",
+   "side": "A",
+   "seq": 40,
+   "ack": 40,
+   "rwnd": 100,
+   "len": 10
+  },
+  {
+   "n": 10,
+   "kind": "PKT",
+   "side": "B",
+   "seq": 40,
+   "ack": 20,
+   "rwnd": 100,
+   "len": 5
+  },
+  {
+   "n": 11,
+   "kind": "PKT",
+   "side": "A",
+   "seq": 20,
+   "ack": 45,
+   "rwnd": 100,
+   "len": 10,
+   "retransmission": true
+  },
+  {
+   "n": 12,
+   "kind": "PKT",
+   "side": "B",
+   "seq": 45,
+   "ack": 30,
+   "rwnd": 100,
+   "len": 5
+  },
+  {
+   "n": 13,
+   "kind": "PKT",
+   "side": "A",
+   "seq": 30,
+   "ack": 50,
+   "rwnd": 100,
+   "len": 10,
+   "retransmission": true
+  },
+  {
+   "n": 14,
+   "kind": "PKT",
+   "side": "B",
+   "seq": 50,
+   "ack": 40,
+   "rwnd": 100,
+   "len": 5
+  },
+  {
+   "n": 15,
+   "kind": "PKT",
+   "side": "A",
+   "seq": 40,
+   "ack": 55,
+   "rwnd": 100,
+   "len": 10,
+   "retransmission": true
+  },
+  {
+   "n": 16,
+   "kind": "PKT",
+   "side": "B",
+   "seq": 55,
+   "ack": 50,
+   "rwnd": 100,
+   "len": 5
+  },
+  {
+   "n": 17,
+   "kind": "PKT",
+   "side": "A",
+   "seq": 50,
+   "ack": 60,
+   "rwnd": 100,
+   "len": 10
+  },
+  {
+   "n": 18,
+   "kind": "PKT",
+   "side": "B",
+   "seq": 60,
+   "ack": 60,
+   "rwnd": 100,
+   "len": 60
+  },
+  {
+   "n": 19,
+   "kind": "PKT",
+   "side": "A",
+   "seq": 60,
+   "ack": 120,
+   "rwnd": 40,
+   "len": 10
+  },
+  {
+   "n": 20,
+   "kind": "PKT",
+   "side": "B",
+   "seq": 120,
+   "ack": 70,
+   "rwnd": 100,
+   "len": 40
+  },
+  {
+   "n": 21,
+   "kind": "PKT",
+   "side": "A",
+   "seq": 70,
+   "ack": 160,
+   "rwnd": 0,
+   "len": 10
+  },
+  {
+   "n": 22,
+   "kind": "WAIT",
+   "side": "B"
+  },
+  {
+   "n": 23,
+   "kind": "TIMEOUT",
+   "side": "A",
+   "note": "A did not respond in time; A -1"
+  },
+  {
+   "n": 24,
+   "kind": "PKT",
+   "side": "A",
+   "seq": 80,
+   "ack": 160,
+   "rwnd": 50,
+   "len": 10
+  },
+  {
+   "n": 25,
+   "kind": "PKT",
+   "side": "B",
+   "seq": 160,
+   "ack": 90,
+   "rwnd": 100,
+   "len": 50
+  },
+  {
+   "n": 26,
+   "kind": "PKT",
+   "side": "A",
+   "seq": 90,
+   "ack": 215,
+   "rwnd": 100,
+   "len": 10,
+   "cancelled": true,
+   "impossible": [
+    "V4: ack 215 acknowledges bytes never sent (the other side sent bytes 0..209)"
+   ]
+  },
+  {
+   "n": 27,
+   "kind": "ERROR",
+   "side": "B",
+   "note": "scenario 1: B caught the impossible packet with ERROR; B +1"
+  },
+  {
+   "n": 28,
+   "kind": "PKT",
+   "side": "A",
+   "seq": 90,
+   "ack": 210,
+   "rwnd": 100,
+   "len": 10
+  },
+  {
+   "n": 29,
+   "kind": "ERROR",
+   "side": "B",
+   "note": "wrong ERROR by B: no impossible packet was sent; B -1"
+  },
+  {
+   "n": 30,
+   "kind": "PKT",
+   "side": "B",
+   "seq": 210,
+   "ack": 100,
+   "rwnd": 100,
+   "len": 10
+  },
+  {
+   "n": 31,
+   "kind": "PKT",
+   "side": "A",
+   "seq": 100,
+   "ack": 200,
+   "rwnd": 100,
+   "len": 10,
+   "cancelled": true,
+   "impossible": [
+    "V3: ack 200 is smaller than the previous ack 210"
+   ]
+  },
+  {
+   "n": 32,
+   "kind": "PKT",
+   "side": "B",
+   "seq": 220,
+   "ack": 110,
+   "rwnd": 100,
+   "len": 10,
+   "cancelled": true
+  },
+  {
+   "n": 33,
+   "kind": "ERROR",
+   "side": "A",
+   "note": "scenario 2: B missed it, A reported it with ERROR; A +1"
+  },
+  {
+   "n": 34,
+   "kind": "PKT",
+   "side": "A",
+   "seq": 100,
+   "ack": 220,
+   "rwnd": 100,
+   "len": 10
+  },
+  {
+   "n": 35,
+   "kind": "PKT",
+   "side": "B",
+   "seq": 220,
+   "ack": 110,
+   "rwnd": 100,
+   "len": 0,
+   "cancelled": true,
+   "impossible": [
+    "V1: length 0 < 1"
+   ]
+  },
+  {
+   "n": 36,
+   "kind": "PKT",
+   "side": "A",
+   "seq": 110,
+   "ack": 220,
+   "rwnd": 100,
+   "len": 10,
+   "cancelled": true
+  },
+  {
+   "n": 37,
+   "kind": "PKT",
+   "side": "B",
+   "seq": 230,
+   "ack": 120,
+   "rwnd": 100,
+   "len": 10,
+   "cancelled": true,
+   "note": "scenario 3: nobody noticed the impossible packet; both -1"
+  },
+  {
+   "n": 38,
+   "kind": "PKT",
+   "side": "B",
+   "seq": 220,
+   "ack": 110,
+   "rwnd": 100,
+   "len": 10
+  }
+ ]
+}

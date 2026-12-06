@@ -1,0 +1,14 @@
+# Auto mode, cases 4-5: human A against the machine B (traps and pretending off,
+# machine length 50, server --timeout 3 --wait-grace 1).
+# Wrong ERROR, an impossible packet caught by the machine, a small window,
+# rwnd 0 with the time penalty on A (the side that closed the window).
+# Expected score A -2 : 1 B
+0 0 100 10
+ERROR            # wrong ERROR: A -1, A must still send a proper packet
+10 50 50 10      # A received 50 bytes: rwnd 50 (small window)
+25 100 0 10      # impossible: seq must be 20 -> the machine answers ERROR, B +1
+20 100 0 10      # A sends again from the last valid state; rwnd 0 (received 50 of 50)
+sleep 4          # the machine cannot send (WAIT); A does not reopen in time -> A -1
+30 100 30 10     # window update: rwnd 30
+40 130 100 10    # the machine sent only 30 bytes (it respected the window)
+quit
