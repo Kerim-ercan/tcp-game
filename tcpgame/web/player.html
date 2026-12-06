@@ -1,0 +1,448 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TCP Game</title>
+<style>
+  :root {
+    --bg: #f4f5f7; --card: #ffffff; --ink: #1f2933; --muted: #6b7280; --line: #e3e6ea;
+    --a: #0f766e; --b: #c2410c; --ok: #15803d; --warn: #b45309; --err: #dc2626;
+    --retx: #2563eb; --probe: #7c3aed; --cancel: #9ca3af;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body { font: 15px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+         color: var(--ink); background: var(--bg); }
+  .app { display: grid; grid-template-columns: minmax(330px, 400px) 1fr; grid-template-rows: minmax(0, 1fr); gap: 14px; height: 100%; padding: 14px; }
+  .app.view-controls { grid-template-columns: 1fr; }
+  .app.view-controls .timeline-pane { display: none; }
+  .app.view-timeline { grid-template-columns: 1fr; }
+  .app.view-timeline .controls { display: none; }
+  .controls { display: flex; flex-direction: column; gap: 12px; min-height: 0; overflow-y: auto; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+  .who { display: flex; align-items: center; gap: 10px; }
+  .badge { font-weight: 700; color: #fff; border-radius: 8px; padding: 4px 10px; font-size: 18px; }
+  .badge.A { background: var(--a); } .badge.B { background: var(--b); }
+  .who .sub { color: var(--muted); font-size: 13px; }
+  .chip { margin-left: auto; font-size: 12px; border: 1px solid var(--line); border-radius: 99px; padding: 2px 9px; color: var(--muted); }
+  .score { display: flex; justify-content: center; align-items: baseline; gap: 14px; font-variant-numeric: tabular-nums; }
+  .score .side { font-size: 15px; font-weight: 700; }
+  .score .side.A { color: var(--a); } .score .side.B { color: var(--b); }
+  .score .num { font-size: 40px; font-weight: 800; min-width: 52px; text-align: center; }
+  .score .colon { font-size: 32px; color: var(--muted); }
+  .flash { animation: flash 1.2s ease; }
+  @keyframes flash { 0% { background: #fff3c4; } 100% { background: var(--card); } }
+  .turn { border-left: 6px solid var(--muted); }
+  .turn.mine { border-left-color: var(--ok); background: #f0fdf4; }
+  .turn.warn { border-left-color: var(--warn); background: #fffbeb; }
+  .turn.over { border-left-color: var(--ink); }
+  .turn .title { font-weight: 700; font-size: 17px; }
+  .turn .hint { color: var(--muted); font-size: 13px; margin-top: 2px; }
+  .bar { height: 8px; background: var(--line); border-radius: 99px; margin-top: 8px; overflow: hidden; }
+  .bar > div { height: 100%; background: var(--ok); width: 100%; transition: width .25s linear; }
+  .bar.low > div { background: var(--err); }
+  .timer-text { font-size: 12px; color: var(--muted); margin-top: 3px; font-variant-numeric: tabular-nums; }
+  .last { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 14px; min-height: 76px; }
+  .last .k { color: var(--muted); font-family: inherit; font-size: 12px; display: block; margin-bottom: 2px; }
+  label.f { display: flex; flex-direction: column; font-size: 12px; color: var(--muted); gap: 3px; }
+  .fields { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .fields input { width: 100%; font: 600 18px ui-monospace, Menlo, Consolas, monospace; padding: 6px 7px;
+                  border: 1px solid #cfd4da; border-radius: 7px; color: var(--ink); }
+  .fields input:focus { outline: 2px solid #93c5fd; border-color: #60a5fa; }
+  .buttons { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 8px; margin-top: 10px; }
+  button { font: 600 15px inherit; font-family: inherit; border: 0; border-radius: 8px; padding: 10px 8px; cursor: pointer; color: #fff; }
+  button:disabled { opacity: .35; cursor: not-allowed; }
+  .send { background: var(--ink); } .error { background: var(--err); } .wait { background: var(--warn); }
+  .small { background: #eef0f3; color: var(--ink); font-weight: 500; font-size: 13px; padding: 6px 10px; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
+  .row .grow { flex: 1; }
+  .check { font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 5px; }
+  table.assist { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 8px; }
+  table.assist td { padding: 3px 0; border-bottom: 1px dashed var(--line); }
+  table.assist td:last-child { text-align: right; font-family: ui-monospace, Menlo, Consolas, monospace; font-weight: 600; }
+  .log { font: 12px/1.45 ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap; max-height: 260px; overflow-y: auto;
+         background: #0f172a; color: #e2e8f0; border-radius: 8px; padding: 8px 10px; }
+  .log .bad { color: #fca5a5; } .log .res { color: #fde68a; font-weight: 700; } .log .turnl { color: #93c5fd; }
+  .timeline-pane { background: var(--card); border: 1px solid var(--line); border-radius: 10px; display: flex; flex-direction: column; min-height: 0; }
+  .tl-head { display: flex; align-items: center; gap: 14px; padding: 10px 14px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  .tl-head h2 { margin: 0; font-size: 16px; }
+  .legend { display: flex; gap: 12px; font-size: 12px; color: var(--muted); flex-wrap: wrap; }
+  .legend i { display: inline-block; width: 18px; height: 0; border-top: 3px solid; vertical-align: middle; margin-right: 4px; }
+  .tl-body { overflow: auto; flex: 1; position: relative; }
+  .empty { color: var(--muted); padding: 30px; text-align: center; }
+  .banner { position: fixed; left: 50%; bottom: 10px; transform: translateX(-50%); background: var(--ink); color: #fff;
+            padding: 6px 14px; border-radius: 8px; font-size: 13px; display: none; z-index: 5; }
+  .msg { font-size: 13px; color: var(--err); min-height: 18px; margin-top: 6px; }
+  svg text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  @media (max-width: 820px) {
+    .app:not(.view-timeline):not(.view-controls) { grid-template-columns: 1fr; grid-template-rows: auto; height: auto; }
+    .timeline-pane { min-height: 70vh; }
+  }
+</style>
+</head>
+<body>
+<div class="banner" id="banner"></div>
+<div class="app" id="app">
+  <div class="controls">
+    <div class="card who">
+      <span class="badge" id="badge">?</span>
+      <div><div id="whoTitle" style="font-weight:700">TCP Game</div><div class="sub" id="whoSub">connecting…</div></div>
+      <span class="chip" id="mode">…</span>
+    </div>
+
+    <div class="card score" id="scoreCard">
+      <span class="side A">A</span><span class="num" id="scoreA">0</span>
+      <span class="colon">:</span>
+      <span class="num" id="scoreB">0</span><span class="side B">B</span>
+    </div>
+
+    <div class="card turn" id="turn">
+      <div class="title" id="turnTitle">Starting…</div>
+      <div class="hint" id="turnHint"></div>
+      <div id="timerBox" style="display:none">
+        <div class="bar" id="bar"><div id="barFill"></div></div>
+        <div class="timer-text" id="timerText"></div>
+      </div>
+    </div>
+
+    <div class="card last" id="lastCard">
+      <span class="k">last packet from the other side</span>
+      <span id="last">—</span>
+    </div>
+
+    <div class="card" id="sendCard">
+      <div class="fields">
+        <label class="f">seq<input id="seq" type="number" value="0"></label>
+        <label class="f">ack<input id="ack" type="number" value="0"></label>
+        <label class="f">rwnd<input id="rwnd" type="number" value="100"></label>
+        <label class="f">len<input id="len" type="number" value="10"></label>
+      </div>
+      <div class="buttons">
+        <button class="send" id="btnSend" title="Enter">Send packet</button>
+        <button class="error" id="btnError" title="The last packet was impossible">ERROR</button>
+        <button class="wait" id="btnWait" title="Only when the other side's window is closed">WAIT</button>
+      </div>
+      <div class="msg" id="msg"></div>
+      <div class="row">
+        <label class="check"><input type="checkbox" id="assistToggle"> show my TCP state</label>
+        <span class="grow"></span>
+        <button class="small" id="btnFill" title="Fill the fields from my TCP state">Fill next packet</button>
+      </div>
+      <div id="assistBox" style="display:none">
+        <table class="assist">
+          <tr><td>next sequence number</td><td id="aSeq"></td></tr>
+          <tr><td>acks I may send</td><td id="aAck"></td></tr>
+          <tr><td>other side's window (ack + rwnd)</td><td id="aWin"></td></tr>
+          <tr><td>bytes I may send now</td><td id="aUse"></td></tr>
+          <tr><td>lowest rwnd I may advertise</td><td id="aFloor"></td></tr>
+          <tr><td>duplicate ACKs received</td><td id="aDup"></td></tr>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="log" id="log"></div>
+      <div class="row">
+        <button class="small" id="btnGraph">Save timeline PNG</button>
+        <span class="grow"></span>
+        <button class="small" id="btnQuit">End game</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="timeline-pane">
+    <div class="tl-head">
+      <h2>Packet timeline</h2>
+      <div class="legend">
+        <span><i style="border-color:#1f2933"></i>packet</span>
+        <span><i style="border-color:var(--retx)"></i>retransmission</span>
+        <span><i style="border-color:var(--probe)"></i>probe</span>
+        <span><i style="border-color:var(--err)"></i>ERROR</span>
+        <span><i style="border-color:var(--warn);border-top-style:dashed"></i>WAIT</span>
+        <span><i style="border-color:var(--cancel);border-top-style:dashed"></i>cancelled</span>
+      </div>
+    </div>
+    <div class="tl-body" id="tlBody"><div class="empty">No packets yet. A sends first.</div></div>
+  </div>
+</div>
+
+<script>
+const params = new URLSearchParams(location.search);
+const view = params.get("view") || "full";
+document.getElementById("app").classList.add("view-" + view);
+const $ = id => document.getElementById(id);
+
+let S = null;            // latest state from the program
+let events = [];
+let lastEv = -1;
+let fetchedAt = 0;
+let lastScore = null;
+let lastPeerPacketN = null;
+let offline = false;
+let autoScroll = true;
+let lastMsgCount = -1;
+
+$("assistToggle").checked = params.get("assist") === "1" || localStorage.getItem("tcpgame-assist") === "1";
+$("assistToggle").onchange = () => { localStorage.setItem("tcpgame-assist", $("assistToggle").checked ? "1" : "0"); render(); };
+
+$("tlBody").addEventListener("scroll", () => {
+  const b = $("tlBody");
+  autoScroll = b.scrollTop + b.clientHeight >= b.scrollHeight - 30;
+});
+
+async function poll() {
+  try {
+    const r = await fetch("/state?ev=" + lastEv, {cache: "no-store"});
+    const st = await r.json();
+    S = st; fetchedAt = performance.now();
+    if (st.events) { events = st.events; drawTimeline(); }
+    lastEv = st.ev;
+    if (offline) { offline = false; $("banner").style.display = "none"; }
+    render();
+  } catch (e) {
+    if (!offline) {
+      offline = true;
+      const over = S && S.status === "over";
+      $("banner").textContent = over ? "Game over — the program has finished" : "The game program is not running";
+      $("banner").style.display = "block";
+      if (S) { S.status = "over"; render(); }
+    }
+  }
+  setTimeout(poll, offline ? 1500 : 250);
+}
+
+function send(line) {
+  $("msg").textContent = "";
+  return fetch("/cmd", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({line})})
+    .then(r => r.json()).then(d => { if (!d.ok) $("msg").textContent = d.error || "not sent"; })
+    .catch(() => { $("msg").textContent = "the game program is not running"; });
+}
+
+function sendPacket() {
+  const vals = ["seq", "ack", "rwnd", "len"].map(k => $(k).value.trim());
+  if (vals.some(v => v === "" || !/^-?\d+$/.test(v))) { $("msg").textContent = "enter whole numbers for seq, ack, rwnd and len"; return; }
+  send(vals.join(" "));
+}
+
+$("btnSend").onclick = sendPacket;
+$("btnError").onclick = () => send("ERROR");
+$("btnWait").onclick = () => send("WAIT");
+$("btnGraph").onclick = () => send("graph");
+$("btnQuit").onclick = () => { if (confirm("End the game for both players?")) send("quit"); };
+$("btnFill").onclick = () => {
+  if (!S || !S.assist) return;
+  const g = S.assist.suggest;
+  $("seq").value = g.seq; $("ack").value = g.ack; $("rwnd").value = g.rwnd; $("len").value = g.len;
+};
+["seq", "ack", "rwnd", "len"].forEach(k => $(k).addEventListener("keydown", e => { if (e.key === "Enter") sendPacket(); }));
+
+function fmtPacket(e) { return `seq=${e.seq} ack=${e.ack} rwnd=${e.rwnd} len=${e.len}`; }
+
+function render() {
+  if (!S) return;
+  const me = S.me, peer = S.peer;
+  $("badge").textContent = me; $("badge").className = "badge " + me;
+  const kind = S.players[me] === "machine" ? "machine" : (S.input === "script" ? "script" : "human");
+  $("whoTitle").textContent = `Player ${me}` + (kind === "machine" ? " · machine" : kind === "script" ? " · script" : "");
+  $("whoSub").textContent = (S.role === "server" ? "server program, sends first" : "client program") +
+    ` · time limit ${S.timeout} s`;
+  $("mode").textContent = S.status === "playing" || S.status === "over" ? (S.mode === "auto" ? "auto mode" : "two-player mode") : S.status;
+  document.title = `TCP Game · ${me}`;
+
+  // score
+  const sc = `${S.score.A}:${S.score.B}`;
+  $("scoreA").textContent = S.score.A; $("scoreB").textContent = S.score.B;
+  if (lastScore !== null && lastScore !== sc) {
+    const c = $("scoreCard"); c.classList.remove("flash"); void c.offsetWidth; c.classList.add("flash");
+  }
+  lastScore = sc;
+
+  // turn
+  const t = $("turn"); t.className = "card turn";
+  let title = "", hint = "";
+  if (S.status === "starting" || S.status === "waiting") {
+    title = "Waiting for the other player…";
+    hint = S.role === "server" ? "Start the client program (player B)." : "Connecting to the server (player A)…";
+  } else if (S.status === "over") {
+    t.classList.add("over");
+    title = `Game over · A ${S.score.A} : ${S.score.B} B`;
+    hint = "Log, events and timeline.png are saved in " + S.out_dir;
+  } else if (S.my_turn) {
+    if (kind === "machine") { title = "The machine is thinking…"; }
+    else if (kind === "script") { title = "The script is playing…"; }
+    else if (S.can_wait) {
+      t.classList.add("warn"); title = "Your turn · the other side's window is closed";
+      hint = "You cannot send data. Press WAIT to hand the turn back" +
+             (S.wait_left != null ? ` (automatic in ${Math.ceil(S.wait_left - (performance.now() - fetchedAt) / 1000)} s)` : "") +
+             ", or ERROR if the last packet was impossible.";
+    } else if (S.probe) {
+      t.classList.add("warn"); title = "Your turn · both windows are closed";
+      hint = "You may send a 1-byte probe (len 1), or ERROR.";
+    } else {
+      t.classList.add("mine"); title = "Your turn"; hint = "Send a packet, or ERROR if the last packet was impossible.";
+    }
+  } else {
+    title = `Waiting for ${peer}…`;
+    hint = S.players[peer] === "machine" ? "The machine answers in a moment." : `Player ${peer} is choosing a move.`;
+  }
+  $("turnTitle").textContent = title; $("turnHint").textContent = hint;
+
+  // timer
+  if (S.timer && S.status === "playing") {
+    const left = Math.max(0, S.timer.left - (performance.now() - fetchedAt) / 1000);
+    $("timerBox").style.display = "block";
+    $("barFill").style.width = (100 * left / S.timer.total) + "%";
+    $("bar").classList.toggle("low", left < Math.min(10, S.timer.total / 3));
+    $("timerText").textContent = `${S.timer.side === me ? "you" : "player " + S.timer.side} must respond: ${Math.ceil(left)} s` +
+      (S.timer.side !== S.must_send ? " (the side that closed the window)" : "");
+  } else {
+    $("timerBox").style.display = "none";
+  }
+
+  // last packet from the other side
+  let last = null;
+  for (let i = events.length - 1; i >= 0; i--) { if (events[i].side === peer) { last = events[i]; break; } }
+  if (last) {
+    const txt = last.kind === "PKT" ? fmtPacket(last) : last.kind;
+    $("last").textContent = `#${last.n}  ${peer} → ${me}   ${txt}`;
+    if (lastPeerPacketN !== null && lastPeerPacketN !== last.n) {
+      const c = $("lastCard"); c.classList.remove("flash"); void c.offsetWidth; c.classList.add("flash");
+    }
+    lastPeerPacketN = last.n;
+  }
+
+  // controls
+  const canPlay = S.status === "playing" && S.my_turn && kind === "human";
+  $("btnSend").disabled = !canPlay || S.can_wait;
+  $("btnError").disabled = !canPlay;
+  $("btnWait").disabled = !canPlay || !S.can_wait;
+  $("btnFill").disabled = !canPlay || S.can_wait;
+  ["seq", "ack", "rwnd", "len"].forEach(k => $(k).disabled = kind !== "human" || S.status === "over");
+  $("btnQuit").disabled = S.status === "over" || kind !== "human";
+  $("btnGraph").disabled = S.status === "over" || kind !== "human";
+
+  // assist
+  const showAssist = $("assistToggle").checked && S.assist;
+  $("assistBox").style.display = showAssist ? "block" : "none";
+  if (showAssist) {
+    const a = S.assist;
+    $("aSeq").textContent = a.next_seq + (a.retransmit ? "  (retransmit)" : "");
+    $("aAck").textContent = a.ack_choices.join(", ");
+    $("aWin").textContent = `${a.peer_ack} + ${a.peer_rwnd} = ${a.window_edge}`;
+    $("aUse").textContent = a.usable;
+    $("aFloor").textContent = a.rwnd_floor;
+    $("aDup").textContent = a.dup_acks;
+  }
+
+  // log
+  const log = $("log");
+  if (S.msg_count === lastMsgCount) return;
+  lastMsgCount = S.msg_count;
+  const atBottom = log.scrollTop + log.clientHeight >= log.scrollHeight - 20;
+  log.innerHTML = S.messages.filter(m => m !== "").map(m => {
+    const esc = m.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+    if (m.startsWith("!!")) return `<span class="bad">${esc}</span>`;
+    if (m.startsWith("   >>>")) return `<span class="res">${esc}</span>`;
+    if (m.startsWith("-- your turn")) return `<span class="turnl">${esc}</span>`;
+    return esc;
+  }).join("\n");
+  if (atBottom) log.scrollTop = log.scrollHeight;
+}
+
+// ---------------------------------------------------------------------
+// timeline (same meaning as the Matplotlib timeline: validity is shown
+// only after a scenario is resolved, because only then the program marks
+// events as cancelled / impossible)
+// ---------------------------------------------------------------------
+const C = {ink: "#1f2933", retx: "#2563eb", probe: "#7c3aed", err: "#dc2626", warn: "#b45309", cancel: "#9ca3af",
+           A: "#0f766e", B: "#c2410c", muted: "#6b7280"};
+const ROW = 46, TOP = 56;
+
+function esc(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
+
+function wrap(text, max) {
+  const words = text.split(" "); const lines = []; let cur = "";
+  for (const w of words) {
+    if ((cur + " " + w).trim().length > max) { if (cur) lines.push(cur); cur = w; }
+    else cur = (cur + " " + w).trim();
+  }
+  if (cur) lines.push(cur);
+  return lines;
+}
+
+function drawTimeline() {
+  const body = $("tlBody");
+  if (!events.length) { body.innerHTML = '<div class="empty">No packets yet. A sends first.</div>'; return; }
+  const W = Math.max(body.clientWidth - 4, 420);
+  const notesW = W > 600 ? Math.min(320, W * 0.3) : 0;
+  const xa = 80, xb = W - notesW - 60;
+  const me = S ? S.me : "A";
+  const H = TOP + events.length * ROW + 30;
+  const out = [];
+  out.push(`<svg width="${W}" height="${H}" xmlns="http://www.w3.org/2000/svg">`);
+  out.push(`<defs>`);
+  for (const [k, col] of Object.entries(C)) {
+    out.push(`<marker id="ar-${k}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="${col}"/></marker>`);
+  }
+  out.push(`</defs>`);
+  // lanes
+  for (const [side, x] of [["A", xa], ["B", xb]]) {
+    out.push(`<line x1="${x}" y1="${TOP - 14}" x2="${x}" y2="${H - 10}" stroke="${C[side]}" stroke-width="3" opacity=".8"/>`);
+    out.push(`<text x="${x}" y="22" text-anchor="middle" font-size="16" font-weight="700" fill="${C[side]}">${side}${side === me ? " (you)" : ""}</text>`);
+    out.push(`<text x="${x}" y="38" text-anchor="middle" font-size="11" fill="${C.muted}">${side === "A" ? "server" : "client"}</text>`);
+  }
+  if (notesW) out.push(`<text x="${xb + 40}" y="22" font-size="12" font-weight="700" fill="${C.muted}">outcome</text>`);
+
+  events.forEach((e, i) => {
+    const y0 = TOP + i * ROW, y1 = y0 + ROW - 12;
+    const xs = e.side === "A" ? xa : xb, xr = e.side === "A" ? xb : xa;
+    const mid = (xa + xb) / 2;
+    out.push(`<text x="${xa - 14}" y="${y0 + 14}" text-anchor="end" font-size="12" fill="${C.muted}">#${e.n}</text>`);
+    let col = C.ink, key = "ink", dash = "", label = "";
+    if (e.kind === "PKT") {
+      label = fmtPacket(e);
+      if (e.retransmission) { col = C.retx; key = "retx"; label += "  (retransmission)"; }
+      if (e.probe) { col = C.probe; key = "probe"; label += "  (probe)"; }
+    } else if (e.kind === "ERROR") { col = C.err; key = "err"; label = "ERROR"; }
+    else if (e.kind === "WAIT") { col = C.warn; key = "warn"; dash = "6 4"; label = "WAIT (window closed)"; }
+    if (e.cancelled) { col = C.cancel; key = "cancel"; dash = "6 4"; }
+
+    if (e.kind === "TIMEOUT") {
+      out.push(`<circle cx="${xs}" cy="${y0 + 12}" r="9" fill="#fff" stroke="${C.err}" stroke-width="2.5"/>`);
+      out.push(`<path d="M${xs},${y0 + 7} L${xs},${y0 + 12} L${xs + 4},${y0 + 14}" stroke="${C.err}" stroke-width="2" fill="none"/>`);
+      const tx = e.side === "A" ? xs + 16 : xs - 16;
+      out.push(`<text x="${tx}" y="${y0 + 16}" text-anchor="${e.side === "A" ? "start" : "end"}" font-size="13" font-weight="700" fill="${C.err}">TIMEOUT · ${e.side} did not respond · ${e.side} −1</text>`);
+    } else {
+      out.push(`<line x1="${xs}" y1="${y0 + 4}" x2="${xr}" y2="${y1}" stroke="${col}" stroke-width="${e.kind === "ERROR" ? 3 : 2.2}" ${dash ? `stroke-dasharray="${dash}"` : ""} marker-end="url(#ar-${key})"/>`);
+      const ly = (y0 + 4 + y1) / 2 - 5;
+      out.push(`<text x="${mid}" y="${ly}" text-anchor="middle" font-size="13" font-weight="${e.kind === "ERROR" ? 700 : 600}" fill="${col}" stroke="#fff" stroke-width="5" paint-order="stroke">${esc(label)}</text>`);
+      if (e.cancelled) {
+        out.push(`<text x="${mid}" y="${ly + 19}" text-anchor="middle" font-size="16" font-weight="700" fill="${C.err}">✕</text>`);
+      }
+      if (e.impossible && e.impossible.length) {
+        const rules = e.impossible.map(p => p.split(":")[0]).join(", ");
+        out.push(`<text x="${mid + 14}" y="${ly + 18}" font-size="12" font-weight="700" fill="${C.err}" stroke="#fff" stroke-width="4" paint-order="stroke">impossible: ${esc(rules)}<title>${esc(e.impossible.join("\n"))}</title></text>`);
+      }
+    }
+    if (e.note) {
+      if (notesW) {
+        const lines = wrap(e.note, Math.floor(notesW / 7));
+        out.push(`<rect x="${xb + 34}" y="${y0 - 2}" width="3" height="${lines.length * 15 + 4}" fill="${e.kind === "TIMEOUT" || /wrong|both -1/.test(e.note) ? C.err : C.retx}"/>`);
+        lines.forEach((ln, j) => out.push(`<text x="${xb + 42}" y="${y0 + 11 + j * 15}" font-size="12" fill="${C.ink}">${esc(ln)}</text>`));
+      } else if (e.kind !== "TIMEOUT") {
+        out.push(`<text x="${xa + 8}" y="${y0 + 2}" font-size="11" fill="${C.err}">${esc(e.note)}</text>`);
+      }
+    }
+  });
+  out.push(`</svg>`);
+  body.innerHTML = out.join("");
+  if (autoScroll) body.scrollTop = body.scrollHeight;
+}
+
+window.addEventListener("resize", () => drawTimeline());
+setInterval(() => { if (S && S.status === "playing") render(); }, 250);
+poll();
+</script>
+</body>
+</html>

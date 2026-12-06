@@ -52,6 +52,10 @@ class Settings:
     script_delay: float = 0.3
     out_dir: Optional[str] = None
     graph: bool = True
+    gui: bool = False  # browser interface (see webui.py)
+    gui_port: int = 0  # 0 = any free port
+    gui_host: str = "127.0.0.1"
+    open_browser: bool = True
 
 
 class App:
@@ -71,6 +75,12 @@ class App:
         self.running = True
         self.timeline = None
         self.mode = "?"
+        self.players: Dict[str, str] = {self.me: settings.player}
+        self.status = "starting"  # starting, waiting, playing, over
+        self.messages: Deque[str] = deque(maxlen=400)  # recent output, for the browser interface
+        self.message_count = 0
+        self.quit_requested = False
+        self.ui = None
         out_dir = settings.out_dir or os.path.join("runs", time.strftime("%Y%m%d-%H%M%S") + f"-{self.me}")
         os.makedirs(out_dir, exist_ok=True)
         self.out_dir = out_dir
@@ -81,6 +91,8 @@ class App:
     # ------------------------------------------------------------------
     def say(self, text: str = "") -> None:
         print(text, flush=True)
+        self.messages.append(text)
+        self.message_count += 1
         self.log_file.write(text + "\n")
         self.log_file.flush()
 
@@ -101,6 +113,9 @@ class App:
     # setup
     # ------------------------------------------------------------------
     def connect(self) -> None:
+        self.status = "waiting"
+        if self.ui is not None:
+            self.ui.update()
         if self.s.role == "server":
             self.say(f"[server / player A] listening on {self.s.host}:{self.s.port} ...")
             self.conn = Connection.listen(self.s.host, self.s.port)
@@ -117,6 +132,8 @@ class App:
             self.s.timeout = float(peer_hello["timeout"])
             self.s.wait_grace = float(peer_hello["wait_grace"])
         players = {self.me: self.s.player, self.peer: peer_hello.get("player", "human")}
+        self.players = players
+        self.status = "playing"
         self.mode = "auto" if "machine" in players.values() else "two-player"
         self.say(f"connected. mode: {self.mode}  (A: {players['A']}, B: {players['B']})")
         self.say(f"you are player {self.me}. response time limit: {self.s.timeout:g} s. A sends first.")
@@ -133,7 +150,7 @@ class App:
                     line = raw.split("#", 1)[0].strip()
                     if line:
                         self.script.append(line)
-        elif not self.machine:
+        elif not self.machine and (not self.s.gui or sys.stdin.isatty()):
             def reader():
                 for line in sys.stdin:
                     self.lines.put(line.strip())
@@ -144,6 +161,11 @@ class App:
     # main loop
     # ------------------------------------------------------------------
     def run(self) -> None:
+        if self.s.gui:
+            from .webui import WebUI
+            self.ui = WebUI(self, self.s.gui_host, self.s.gui_port)
+            self.ui.start(open_browser=self.s.open_browser)
+            self.say(f"browser interface: {self.ui.url}")
         self.connect()
         self.start_input()
         if self.s.graph:
@@ -151,6 +173,10 @@ class App:
             self.timeline = Timeline(self.engine, me=self.me, live=True, title=f"TCP Game ({self.mode})")
         try:
             while self.running:
+                if self.quit_requested:
+                    self.say("game ended from the browser interface")
+                    self.send({"type": "BYE"})
+                    break
                 self.poll_network()
                 if not self.running:
                     break
@@ -159,6 +185,8 @@ class App:
                 self.poll_timer()
                 if self.timeline is not None:
                     self.timeline.refresh()
+                if self.ui is not None:
+                    self.ui.update()
                 time.sleep(0.03)
         except KeyboardInterrupt:
             self.say("interrupted")
@@ -180,6 +208,11 @@ class App:
         self.log_file.close()
         if self.conn:
             self.conn.close()
+        if self.ui is not None:
+            self.status = "over"
+            self.ui.update()
+            time.sleep(1.5)  # let open pages fetch the final state
+            self.ui.stop()
 
     def send(self, message: dict) -> None:
         try:

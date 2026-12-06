@@ -8,6 +8,10 @@ Auto mode (human vs. machine), demo setting with both machine behaviours off:
     python -m tcpgame --role server --player machine --no-traps --no-loss
     python -m tcpgame --role client
 (either side can be the machine)
+
+Browser interface: add --gui to any of the commands above, or start the demo
+launcher, which runs both programs on this computer:
+    python -m tcpgame.launcher
 """
 
 from __future__ import annotations
@@ -44,6 +48,12 @@ def build_parser() -> argparse.ArgumentParser:
     o.add_argument("--script-delay", type=float, default=0.3)
     o.add_argument("--out", help="folder for game.log, events.json and timeline.png (default runs/<time>-<side>)")
     o.add_argument("--no-graph", action="store_true", help="no live timeline window (the PNG is still saved)")
+    g = p.add_argument_group("browser interface")
+    g.add_argument("--gui", action="store_true",
+                   help="play in the web browser (buttons, live timeline); replaces the Matplotlib window")
+    g.add_argument("--gui-port", type=int, default=0, help="port of the browser interface (default: any free port)")
+    g.add_argument("--gui-host", default="127.0.0.1", help="address of the browser interface (default: this computer only)")
+    g.add_argument("--no-browser", action="store_true", help="do not open the browser automatically")
     return p
 
 
@@ -58,7 +68,8 @@ def main(argv=None) -> None:
     settings = Settings(
         role=args.role, host=args.host, port=args.port, player=args.player, timeout=args.timeout,
         wait_grace=args.wait_grace, machine=machine, machine_delay=args.machine_delay, script=args.script,
-        script_delay=args.script_delay, out_dir=args.out, graph=not args.no_graph,
+        script_delay=args.script_delay, out_dir=args.out, graph=not args.no_graph and not args.gui,
+        gui=args.gui, gui_port=args.gui_port, gui_host=args.gui_host, open_browser=not args.no_browser,
     )
     App(settings).run()
 

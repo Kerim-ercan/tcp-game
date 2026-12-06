@@ -67,6 +67,38 @@ The live timeline window shows the last packets as arrows between A and B. Valid
 shown before a scenario is finished; then cancelled packets turn grey and dashed and the
 outcome appears on the right.
 
+## Browser interface (demo)
+
+The easiest way to present the game: one page that starts both programs on this computer and shows
+player A's controls, the shared packet timeline and player B's controls side by side.
+
+```
+python -m tcpgame.launcher
+```
+
+It opens `http://127.0.0.1:8765/` with three modes:
+
+| Mode | What it starts |
+|---|---|
+| Two players | two-player mode, both sides played by people (all six cases) |
+| Player vs machine | auto mode, A is a person and B is the machine (cases 1–5); traps and pretended loss off by default |
+| Replay a case | one of the scripted games in `cases/`, step by step |
+
+Each side has fields for seq, ack, rwnd and len, the buttons **Send packet**, **ERROR** and **WAIT**, the
+score, whose turn it is with the remaining time, and the log. "Show my TCP state" displays the player's own
+next sequence number, possible acks, the other side's window and the lowest allowed rwnd ("Fill next
+packet" copies them into the fields). Validity is still never shown before a scenario is finished.
+
+Without the launcher, add `--gui` to the normal commands; each program then opens its own page:
+
+```
+python -m tcpgame --role server --gui
+python -m tcpgame --role client --gui
+```
+
+On two computers use `--host 0.0.0.0` on the server and `--host <server IP>` on the client, as above.
+The browser interface uses only the Python standard library.
+
 ## Tests and scripted cases
 
 ```
@@ -86,7 +118,8 @@ python -m tcpgame --role client --script cases/two/case4/B.txt
 ## Files
 
 ```
-tcpgame/      the program (protocol, net, tcpstate, validator, game, machine, app, timeline, main)
+tcpgame/      the program (protocol, net, tcpstate, validator, game, machine, app, timeline, main,
+              webui + web/player.html: browser interface, launcher + web/launcher.html: demo launcher)
 tests/        unit, property and end-to-end tests
 cases/        scripted games
 report/       report.md, report.pdf, sample_run/
