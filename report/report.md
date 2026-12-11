@@ -2,7 +2,7 @@
 
 Computer Networks - Term Project
 
-Group members: [Member 1], [Member 2], [Member 3], [Member 4], [Member 5]
+Group members: Emre Uludaşdemir, Aksel Uğur, Erkan Öztürk, Kerim Ercan
 
 ## 1. Introduction & Architecture
 
@@ -154,8 +154,7 @@ Log of player A (game.log; player B's log shows the same events and the same sco
 
 | Member | Contribution |
 |---|---|
-| [Member 1] | [e.g. protocol and socket layer, message format] |
-| [Member 2] | [e.g. validity rules and TCP state] |
-| [Member 3] | [e.g. game engine, scoring, rwnd = 0 and time limit] |
-| [Member 4] | [e.g. machine player and auto mode] |
-| [Member 5] | [e.g. timeline graph, tests, report] |
+| Emre Uludaşdemir | TCP state and validity rules (tcpstate.py, validator.py): sequence/ack checks, duplicate ACKs, fast retransmit and Go-Back-N, rwnd rules; report sections 3 and 4 |
+| Aksel Uğur | Game engine (game.py): turns, ERROR scenarios 1-3, cancelling, scoring, rwnd = 0 handling and the response time limit; report section 5 |
+| Erkan Öztürk | Machine player and auto mode (machine.py), packet timeline graph (timeline.py); report sections 6 and 7 (sample run) |
+| Kerim Ercan | Protocol and socket layer (protocol.py, net.py), message format, main program and text interface (app.py, main.py), tests and scripted cases; report sections 1 and 2 |

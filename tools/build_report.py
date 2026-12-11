@@ -25,7 +25,34 @@ from reportlab.platypus import (Image, ListFlowable, ListItem, Paragraph, Prefor
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REPORT = os.path.join(ROOT, "report")
 
+def _unicode_font() -> tuple:
+    """Register a TrueType font with Turkish characters (s-cedilla, g-breve...);
+    the built-in Helvetica cannot draw them. Falls back to Helvetica."""
+    from reportlab.lib.fonts import addMapping
+    from reportlab.pdfbase import pdfmetrics
+    from reportlab.pdfbase.ttfonts import TTFont
+
+    candidates = [
+        ("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"),
+        ("C:/Windows/Fonts/arial.ttf", "C:/Windows/Fonts/arialbd.ttf"),
+        ("/System/Library/Fonts/Supplemental/Arial.ttf", "/System/Library/Fonts/Supplemental/Arial Bold.ttf"),
+        ("/Library/Fonts/Arial.ttf", "/Library/Fonts/Arial Bold.ttf"),
+    ]
+    for regular, bold in candidates:
+        if os.path.exists(regular) and os.path.exists(bold):
+            pdfmetrics.registerFont(TTFont("ReportSans", regular))
+            pdfmetrics.registerFont(TTFont("ReportSans-Bold", bold))
+            for b, i, name in ((0, 0, "ReportSans"), (1, 0, "ReportSans-Bold"), (0, 1, "ReportSans"), (1, 1, "ReportSans-Bold")):
+                addMapping("ReportSans", b, i, name)
+            return "ReportSans", "ReportSans-Bold"
+    print("warning: no TrueType font found, Turkish characters may not render", file=sys.stderr)
+    return "Helvetica", "Helvetica-Bold"
+
+
+FONT, FONT_BOLD = _unicode_font()
 styles = getSampleStyleSheet()
+for _name in ("BodyText", "Title", "Heading2"):
+    styles[_name].fontName = FONT_BOLD if _name != "BodyText" else FONT
 BODY = ParagraphStyle("body", parent=styles["BodyText"], fontSize=10, leading=13.5, spaceAfter=6)
 CELL = ParagraphStyle("cell", parent=BODY, fontSize=8.5, leading=10.5, spaceAfter=0)
 H1 = ParagraphStyle("h1", parent=styles["Title"], fontSize=20, spaceAfter=4)
