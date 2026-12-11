@@ -31,11 +31,23 @@ commands
   seq ack rwnd len   send a packet, e.g.  10 20 100 5   (or seq=10 ack=20 rwnd=100 len=5)
   ERROR              claim that the last packet was impossible (instead of a packet)
   WAIT               only when the other side's window is closed: hand the turn back
+                     (or send a 1-byte zero-window probe instead)
   score              show the score          log     show all events
   graph              save the timeline PNG  help    this text
   quit               end the game (both programs stop)
 script-only: "sleep N" pauses N seconds before the next line (to test the time limit)
 """
+
+
+def _move_for_closed_window(line: str) -> bool:
+    """Script lines that are possible while the other side's window is closed:
+    ERROR, WAIT or a 1-byte zero-window probe."""
+    if line.strip().upper() in ("ERROR", "WAIT"):
+        return True
+    try:
+        return parse_packet_input(line).length == 1
+    except ValueError:
+        return False
 
 
 @dataclass
@@ -290,14 +302,14 @@ class App:
         if self.prompted_for != self.engine.next_n:
             self.prompted_for = self.engine.next_n
             if self.engine.can_wait(self.me):
-                self.say(f"-- your turn ({self.me}): the other side's window is closed, you cannot send data. "
-                         f"ERROR if the last packet was impossible, else WAIT (automatic in {self.s.wait_grace:g} s)")
+                self.say(f"-- your turn ({self.me}): the other side's window is closed. ERROR if the last packet was "
+                         f"impossible, a 1-byte zero-window probe, or WAIT (automatic in {self.s.wait_grace:g} s)")
             elif self.engine.probe_allowed(self.me):
                 self.say(f"-- your turn ({self.me}): both windows are closed; you may send a 1-byte probe, or ERROR")
             else:
                 self.say(f"-- your turn ({self.me}): enter seq ack rwnd len, or ERROR")
         if self.engine.can_wait(self.me) and time.monotonic() - self.turn_started >= self.s.wait_grace:
-            if not (self.script and self.script[0].upper() in ("ERROR", "WAIT")):
+            if not (self.script and _move_for_closed_window(self.script[0])):
                 self.local_move("WAIT")
 
     def poll_input(self) -> None:
@@ -311,7 +323,7 @@ class App:
                 return
             if time.monotonic() - self.turn_started < self.s.script_delay:
                 return
-            if self.engine.can_wait(self.me) and self.script[0].upper() not in ("ERROR", "WAIT"):
+            if self.engine.can_wait(self.me) and not _move_for_closed_window(self.script[0]):
                 return  # window closed: the automatic WAIT comes after the grace period
             line = self.script.popleft()
             if line.lower().startswith("sleep"):

@@ -99,8 +99,10 @@ class GameEngine:
         return self.blocked(side) and not self.blocked(other(side))
 
     def probe_allowed(self, side: str) -> bool:
-        """Both windows are closed: the side to move may send a 1-byte probe."""
-        return self.blocked(side) and self.blocked(other(side))
+        """This side's window into the peer is closed: like TCP's persist timer,
+        it may send a 1-byte zero-window probe (or hand the turn back with WAIT).
+        When both windows are closed the probe is the only way forward."""
+        return self.blocked(side)
 
     def timer_side(self) -> Optional[str]:
         """The side that loses a point if it does not respond in time (Rule 3).
@@ -164,7 +166,7 @@ class GameEngine:
         self.version += 1
         self._require_turn(side, "WAIT")
         if not self.can_wait(side):
-            raise IllegalMove(f"WAIT from {side}, but its window is open (or both windows are closed: send a 1-byte probe)")
+            raise IllegalMove(f"WAIT from {side}, but its window is open (or both windows are closed: send a 1-byte zero-window probe)")
         self.events.append(Event(self.next_n, "WAIT", side))
         if self.pending is not None:
             if self.pending.stage == 1 and self.pending.sender != side:

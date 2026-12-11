@@ -25,7 +25,8 @@ RULES = {
     "V5": "Go-Back-N receiver: the ack is the old ack (nothing new accepted, or a pretended loss) "
     "or the end of the in-order data just received; out-of-order data is discarded",
     "V6": "flow control (fixed game rule): rwnd may shrink only by the amount of data just received",
-    "V7": "flow control: the sender may not send beyond the receiver's advertised window (ack + rwnd)",
+    "V7": "flow control: the sender may not send beyond the receiver's advertised window (ack + rwnd); "
+    "only exception: a 1-byte zero-window probe when the window is closed",
 }
 
 
@@ -34,7 +35,7 @@ def check_packet(sender: SideState, receiver: SideState, packet: Packet, probe_a
 
     sender    state of the side that sends the packet (before sending)
     receiver  state of the side that receives it (before receiving)
-    probe_allowed  both windows are closed: a 1-byte zero-window probe is legal
+    probe_allowed  the sender's window is closed: a 1-byte zero-window probe is legal
     """
     problems: List[str] = []
     seq, ack, rwnd, length = packet.seq, packet.ack, packet.rwnd, packet.length
