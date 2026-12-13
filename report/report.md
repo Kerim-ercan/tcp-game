@@ -2,7 +2,7 @@
 
 Computer Networks - Term Project
 
-Group members: [Member 1], [Member 2], [Member 3], [Member 4], [Member 5]
+Group members: Emre Uludaşdemir, Aksel Uğur, Erkan Öztürk, Kerim Ercan
 
 ## 1. Introduction & Architecture
 
@@ -78,7 +78,7 @@ The checks for a packet from X to Y are:
 | V4 | ack <= Y's snd_max | A receiver cannot acknowledge bytes that were never sent. |
 | V5 | ack is either X's previous ack, or the end of the in-order data that arrived since X last sent | Go-Back-N receiver: in-order data is accepted and acknowledged cumulatively, out-of-order data is discarded and the old ack is repeated. Repeating the old ack for in-order data is a pretended loss - legal, no points. An ack in the middle of a segment is impossible. |
 | V6 | rwnd >= previous rwnd - bytes that arrived since X last sent (and rwnd >= 0) | Fixed rule of the game (flow control): the free buffer can only shrink by the data just received; it may grow by any amount when the application reads. |
-| V7 | seq + length <= Y's last ack + Y's last rwnd | Flow control: the sender may not send beyond the right edge of the advertised window. Only exception: a 1-byte zero-window probe when both windows are closed (Section 4). |
+| V7 | seq + length <= Y's last ack + Y's last rwnd | Flow control: the sender may not send beyond the right edge of the advertised window. Only exception: a 1-byte zero-window probe when the window is closed (Section 4). |
 
 **Duplicate ACKs.** X counts a packet from Y as a duplicate ACK when its ack equals the previous ack from Y, X still has unacknowledged data, and the packet answers a packet of X. When the counter reaches three (the same ack received four times) the next packet of X must be the retransmission. A new, larger ack resets the counter, and so does the retransmission. A packet that Y sends twice in a row because X could not send (rwnd = 0) is a window update, not a duplicate (as in TCP, RFC 5681).
 
@@ -86,14 +86,15 @@ The checks for a packet from X to Y are:
 
 ## 4. rwnd = 0
 
-**What can happen.** Length must be at least 1, so a side whose usable window into the other side is zero (the other side advertised rwnd = 0, or the advertised window is already full) cannot send any packet at all. Under the normal turn order this side would be the one that "must send", and it would lose a point for something it is not allowed to do.
+**What can happen.** Length must be at least 1, so a side whose usable window into the other side is zero (the other side advertised rwnd = 0, or the advertised window is already full) cannot send any new data. Under the normal turn order this side would be the one that "must send", and it would lose a point for something it is not allowed to do.
 
 **What our program does.**
 
-- When it is X's turn but X's window into Y is closed, X does not send a packet. X sends WAIT: the turn goes back to Y, the side that closed the window. A human can still type ERROR instead (if the last packet looks impossible); otherwise the WAIT is sent automatically after a short grace period (5 s by default, `--wait-grace`). The machine sends WAIT at once.
-- Y must now send again (two packets in a row are allowed because the rules make it necessary). Y's next packet is its window update: since Y received nothing new, any rwnd >= 0 is allowed, so Y can reopen its window.
+- When it is X's turn but X's window into Y is closed, X cannot send new data. X has two legal moves: WAIT (the turn goes back to Y, the side that closed the window) or a 1-byte zero-window probe, as a TCP sender in the persist state does (rule V7 allows exactly one byte beyond a closed window). A human can also type ERROR (if the last packet looks impossible); otherwise the WAIT is sent automatically after a short grace period (5 s by default, `--wait-grace`). The machine sends WAIT at once.
+- After a probe Y answers as usual: it may drop the probe byte (repeat its ack) or accept it, and may reopen its window.
+- After a WAIT, Y must send again (two packets in a row are allowed because the rules make it necessary). Y's next packet is its window update: since Y received nothing new, any rwnd >= 0 is allowed, so Y can reopen its window.
 - **Penalty.** The response timer does not run for the blocked side X. It runs for Y: if Y does not send within the time limit, Y loses the point. If Y keeps rwnd = 0, the same thing repeats.
-- **Both windows closed.** If X is blocked and Y is blocked too, a WAIT would only move the problem around. Then the side whose turn it is may send a 1-byte zero-window probe (rule V7 allows length 1 beyond the window only in this situation) and is timed as usual.
+- **Both windows closed.** If X is blocked and Y is blocked too, a WAIT would only move the problem around, so WAIT is not allowed. Then the side whose turn it is must send the 1-byte zero-window probe and is timed as usual.
 
 **Why.** In TCP the receiver that advertised a zero window is responsible for opening it again with a window update when its application frees buffer space; the blocked sender only waits (persist state) and occasionally probes. The player who closed the window is therefore the one that must act, and it is fair that it, and not the blocked player, receives the time penalty. The "normal" rule (the side that just received a packet must answer) changes exactly in this case.
 
@@ -122,7 +123,7 @@ The machine player uses the same engine as the background check, so it always kn
 
 **Detecting errors.** If the human's last packet is impossible, the machine answers with ERROR (scenario 1); it never misses one. A wrong ERROR from the human is handled by the engine like any other. If the human missed one of the machine's traps, the machine reports it with ERROR (scenario 2).
 
-**Building packets.** seq is the value rule V2 requires (new data, or the fast retransmission and Go-Back-N resends after three duplicate ACKs). ack accepts all in-order data (the largest value V5 allows). rwnd is a configured value (100) but never below the floor of V6. length is the configured length (10, `--machine-len`) reduced to the usable window. If its window is closed it sends WAIT, or a 1-byte probe when both windows are closed. Every packet it builds is checked by the validator before it is sent.
+**Building packets.** seq is the value rule V2 requires (new data, or the fast retransmission and Go-Back-N resends after three duplicate ACKs). ack accepts all in-order data (the largest value V5 allows). rwnd is a configured value (100) but never below the floor of V6. length is the configured length (10, `--machine-len`) reduced to the usable window. If its window is closed it sends WAIT, or the 1-byte probe when both windows are closed. Every packet it builds is checked by the validator before it is sent.
 
 **Traps and pretended losses (normal play).** With probability 15 % it changes one value of a valid packet so that it becomes impossible: a sequence jump, an ack beyond the human's data, length 0, data beyond the human's window, an rwnd below the floor, or an ack that moves backwards. With probability 20 % it pretends that the human's new data was lost and repeats its old ack. Both behaviours are switched off with `--no-traps` and `--no-loss`; then the machine receives every packet correctly and always sends valid packets, as in the demo.
 
@@ -153,8 +154,7 @@ Log of player A (game.log; player B's log shows the same events and the same sco
 
 | Member | Contribution |
 |---|---|
-| [Member 1] | [e.g. protocol and socket layer, message format] |
-| [Member 2] | [e.g. validity rules and TCP state] |
-| [Member 3] | [e.g. game engine, scoring, rwnd = 0 and time limit] |
-| [Member 4] | [e.g. machine player and auto mode] |
-| [Member 5] | [e.g. timeline graph, tests, report] |
+| Emre Uludaşdemir | TCP state and validity rules (tcpstate.py, validator.py): sequence/ack checks, duplicate ACKs, fast retransmit and Go-Back-N, rwnd rules; report sections 3 and 4 |
+| Aksel Uğur | Game engine (game.py): turns, ERROR scenarios 1-3, cancelling, scoring, rwnd = 0 handling and the response time limit; report section 5 |
+| Erkan Öztürk | Machine player and auto mode (machine.py), packet timeline graph (timeline.py); report sections 6 and 7 (sample run) |
+| Kerim Ercan | Protocol and socket layer (protocol.py, net.py), message format, main program and text interface (app.py, main.py), tests and scripted cases; report sections 1 and 2 |

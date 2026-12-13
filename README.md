@@ -35,6 +35,18 @@ python -m tcpgame --role server --player machine --no-traps --no-loss
 python -m tcpgame --role client
 ```
 
+### Demo tips
+
+- The default response time limit is 60 s (Rule 3). While the instructor dictates packets this can
+  cost points; start the demo with a longer limit, e.g. `--timeout 180` on the **server** (its value
+  is used by both programs).
+- To show the time penalty (case 4), restart with a short limit, e.g.
+  `--timeout 10 --wait-grace 3` on the server.
+- When the other side's window is closed you may type `WAIT` or send a 1-byte zero-window probe
+  (`seq ack rwnd 1`); otherwise WAIT is sent automatically after `--wait-grace` seconds.
+- There is no undo: a mistyped packet is a real move. Type carefully.
+- If the live graph window causes problems, start with `--no-graph` and type `graph` to save the PNG.
+
 Without `--no-traps` / `--no-loss` the machine sometimes sends an impossible packet on purpose
 and sometimes pretends that a packet was lost.
 
@@ -59,7 +71,7 @@ On another computer, use `--host <server IP>` on the client and `--host 0.0.0.0`
 |---|---|
 | `10 20 100 5` | send a packet: seq ack rwnd length (also `seq=10 ack=20 rwnd=100 len=5`) |
 | `ERROR` | the last packet was impossible (sent instead of a packet) |
-| `WAIT` | only when the other side's window is closed: hand the turn back |
+| `WAIT` | only when the other side's window is closed: hand the turn back (or send a 1-byte probe) |
 | `score`, `log`, `graph`, `help` | show the score / all events / save the timeline PNG / help |
 | `quit` | end the game (both programs stop) |
 

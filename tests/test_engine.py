@@ -170,7 +170,8 @@ def test_rwnd_zero_turn_goes_back_and_closer_is_timed():
     assert engine.pending is None
     assert engine.must_send == "B" and engine.blocked("B") and engine.can_wait("B")
     assert engine.timer_side() is None  # the blocked side is not timed
-    assert engine.check("B", P(100, 20, 100, 1))  # even one byte is beyond the window
+    assert engine.check("B", P(100, 20, 100, 2))  # data beyond the closed window: impossible
+    assert engine.check("B", P(100, 20, 100, 1)) == []  # a 1-byte zero-window probe is legal
     engine.send_wait("B")
     assert engine.must_send == "A"
     assert engine.timer_side() == "A"  # the side that closed the window is timed
@@ -203,6 +204,19 @@ def test_mutual_block_allows_one_byte_probe():
     engine.send_packet("B", P(100, 110, 60, 1))  # probe that also reopens B's window
     assert engine.events[-1].probe
     assert not engine.blocked("A")
+
+
+def test_one_side_blocked_may_probe_instead_of_wait():
+    engine = GameEngine()
+    play(engine, [("A", P(0, 0, 100, 10)), ("B", P(0, 10, 100, 100)), ("A", P(10, 100, 0, 10))])
+    assert engine.can_wait("B") and engine.probe_allowed("B")
+    assert engine.timer_side() is None  # the blocked side is still not timed
+    engine.send_packet("B", P(100, 20, 100, 1))  # zero-window probe (persist timer)
+    assert engine.pending is None and engine.events[-1].probe
+    assert engine.must_send == "A" and engine.timer_side() == "A"
+    # A may drop the probe byte (ack stays 100) or accept it (ack 101); its window stays closed or reopens
+    assert engine.check("A", P(20, 100, 0, 10)) == []
+    assert engine.check("A", P(20, 101, 50, 10)) == []
 
 
 def test_three_duplicates_exactly_and_count_reset():
