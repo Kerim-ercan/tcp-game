@@ -3,7 +3,7 @@
 Every message is one JSON object on one line (newline-delimited JSON over
 the TCP socket). Message types:
 
-    HELLO    {"type":"HELLO","version":1,"player":"human","timeout":60,"wait_grace":5}
+    HELLO    {"type":"HELLO","version":1,"player":"human","timeout":60.0,"wait_grace":60.0}
     PKT      {"type":"PKT","n":7,"seq":30,"ack":10,"rwnd":100,"len":10}
     ERROR    {"type":"ERROR","n":8}
     WAIT     {"type":"WAIT","n":9}

@@ -58,12 +58,12 @@ Messages are JSON objects, one per line, sent over the TCP connection. `n` is th
 
 | Message | Example | Meaning |
 |---|---|---|
-| HELLO | `{"type":"HELLO","version":1,"player":"human","timeout":60,"wait_grace":5}` | First message of both programs: player kind and time settings (the server's settings are used) |
+| HELLO | `{"type":"HELLO","version":1,"player":"human","timeout":60.0,"wait_grace":60.0}` | First message of both programs: player kind and time settings (the server's settings are used) |
 | PKT | `{"type":"PKT","n":7,"seq":30,"ack":10,"rwnd":100,"len":10}` | A game packet with all four values |
 | ERROR | `{"type":"ERROR","n":8}` | ERROR notification, sent instead of a packet; carries no seq, ack, rwnd or length |
 | WAIT | `{"type":"WAIT","n":9}` | The other side's window is closed, this side cannot send data and hands the turn back (Section 4) |
 | TIMEOUT | `{"type":"TIMEOUT","n":10,"side":"A"}` | Sent by the program of the player who did not respond in time (Rule 3) |
-| RESULT | `{"type":"RESULT","n":10,"score":{"A":-1,"B":0},"hash":"3f1c..."}` | Confirmation of the score and of a hash of the whole history after every score change |
+| RESULT | `{"type":"RESULT","n":10,"score":{"A":-1,"B":0},"hash":"3f1c..."}` | Confirmation of the score and of a hash of the whole history after every score change (plus `reject` with the reason when a message was not applied) |
 | BYE | `{"type":"BYE"}` | End of the game |
 
 A message that cannot be parsed, or a move that arrives when it is not the sender's turn, is not applied: the program logs it and answers with a RESULT message carrying the reason, so the game continues (FAQ Q4). In a correct run this never happens.
@@ -80,7 +80,7 @@ The checks for a packet from X to Y are:
 | V2 | seq must equal X's next sequence number. After exactly three duplicate ACKs, seq must equal the duplicated ack (fast retransmit); afterwards seq continues from there (Go-Back-N) | TCP numbers bytes: a segment starts where the previous one ended, so a jump or a repeat is impossible. Without a retransmission timeout, the only legal retransmission is fast retransmit after the third duplicate ACK - a retransmission before it, or new data after it, is impossible. Go-Back-N then resends everything from the missing byte, one packet per turn. |
 | V3 | ack >= the previous ack sent by X | The ack is cumulative: it says "all bytes before this one were received". It can never move backwards. |
 | V4 | ack <= Y's snd_max | A receiver cannot acknowledge bytes that were never sent. |
-| V5 | ack is either X's previous ack, or the end of the in-order data that arrived since X last sent | Go-Back-N receiver: in-order data is accepted and acknowledged cumulatively, out-of-order data is discarded and the old ack is repeated. Repeating the old ack for in-order data is a pretended loss - legal, no points. An ack in the middle of a segment is impossible. |
+| V5 | ack is either X's previous ack, or the end of an in-order segment that arrived since X last sent | Go-Back-N receiver: in-order data is accepted and acknowledged cumulatively, out-of-order data is discarded and the old ack is repeated. Repeating the old ack for in-order data is a pretended loss - legal, no points. An ack in the middle of a segment is impossible. |
 | V6 | rwnd >= previous rwnd - bytes that arrived since X last sent (and rwnd >= 0) | Fixed rule of the game (flow control): the free buffer can only shrink by the data just received; it may grow by any amount when the application reads. |
 | V7 | seq + length <= Y's last ack + Y's last rwnd | Flow control: the sender may not send beyond the right edge of the advertised window. Only exception: a 1-byte zero-window probe when the window is closed (Section 4). |
 
@@ -94,9 +94,9 @@ The checks for a packet from X to Y are:
 
 **What our program does.**
 
-- When it is X's turn but X's window into Y is closed, X cannot send new data. X has two legal moves: WAIT (the turn goes back to Y, the side that closed the window) or a 1-byte zero-window probe, as a TCP sender in the persist state does (rule V7 allows exactly one byte beyond a closed window). A human can also type ERROR (if the last packet looks impossible); otherwise the WAIT is sent automatically after a short grace period (5 s by default, `--wait-grace`). The machine sends WAIT at once.
+- When it is X's turn but X's window into Y is closed, X cannot send new data. X has two legal moves: WAIT (the turn goes back to Y, the side that closed the window) or a 1-byte zero-window probe, as a TCP sender in the persist state does (rule V7 allows exactly one byte beyond a closed window). A human can also type ERROR (if the last packet looks impossible); otherwise the WAIT is sent automatically after a grace period (`--wait-grace`). By default the grace period equals the response time limit: a blocked player is never penalized, so there is no reason to take away any of the time it has to decide whether the packet that closed the window was impossible. The machine sends WAIT at once.
 - After a probe Y answers as usual: it may drop the probe byte (repeat its ack) or accept it, and may reopen its window.
-- After a WAIT, Y must send again (two packets in a row are allowed because the rules make it necessary). Y's next packet is its window update: since Y received nothing new, any rwnd >= 0 is allowed, so Y can reopen its window.
+- After a WAIT, Y must send again (two packets in a row are allowed because the rules make it necessary). Y's next packet is its window update: Y received nothing new, so by V6 its rwnd may not shrink (any rwnd >= 0 only if its last rwnd was 0), but it may grow by any amount, so Y can reopen its window.
 - **Penalty.** The response timer does not run for the blocked side X. It runs for Y: if Y does not send within the time limit, Y loses the point. If Y keeps rwnd = 0, the same thing repeats.
 - **Both windows closed.** If X is blocked and Y is blocked too, a WAIT would only move the problem around, so WAIT is not allowed. Then the side whose turn it is must send the 1-byte zero-window probe and is timed as usual.
 

@@ -99,8 +99,9 @@ class Runner:
             client += case["client"] + (["--script-delay", delay] if "--script" in case["client"] else
                                         ["--machine-delay", delay])
             return {"A": server, "B": client}
-        server += ["--timeout", str(number(cfg.get("timeout"), 60, 1, 600)),
-                   "--wait-grace", str(number(cfg.get("wait_grace"), 5, 0.5, 120))]
+        limit = number(cfg.get("timeout"), 60, 1, 600)
+        # an empty "auto WAIT after" field means: the same as the time limit
+        server += ["--timeout", str(limit), "--wait-grace", str(number(cfg.get("wait_grace"), limit, 0.5, limit))]
         if mode == "auto":
             client += ["--player", "machine", "--machine-len", str(int(number(cfg.get("machine_len"), 10, 1, 1000))),
                        "--machine-delay", str(number(cfg.get("machine_delay"), 1.0, 0.05, 10))]

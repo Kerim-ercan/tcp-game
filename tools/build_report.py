@@ -77,7 +77,7 @@ def table(rows, width):
     ncol = len(cells[0])
     lengths = [max(len(r[j]) for r in cells) for j in range(ncol)]
     total = sum(min(l, 90) for l in lengths)
-    widths = [width * max(min(l, 90) / total, 0.1) for l in lengths]
+    widths = [width * max(min(l, 90) / total, 0.13) for l in lengths]
     scale = width / sum(widths)
     t = Table(data, colWidths=[w * scale for w in widths], repeatRows=1)
     t.setStyle(TableStyle([
@@ -110,7 +110,7 @@ def build(md_path: str, pdf_path: str) -> None:
             j = i + 1
             while not lines[j].startswith("```"):
                 j += 1
-            story.append(Preformatted("\n".join(lines[i + 1:j]), CODE))
+            story.append(Preformatted("\n".join(lines[i + 1:j]), CODE, maxLineLength=100, newLineChars="      "))
             i = j + 1
         elif line.startswith("# "):
             story.append(Paragraph(inline(line[2:]), H1))

@@ -43,7 +43,9 @@ python -m tcpgame --role client
 - To show the time penalty (case 4), restart with a short limit, e.g.
   `--timeout 10 --wait-grace 3` on the server.
 - When the other side's window is closed you may type `WAIT` or send a 1-byte zero-window probe
-  (`seq ack rwnd 1`); otherwise WAIT is sent automatically after `--wait-grace` seconds.
+  (`seq ack rwnd 1`), or `ERROR` if the packet that closed it was impossible; otherwise WAIT is sent
+  automatically after `--wait-grace` seconds (by default the response time limit, so you never lose
+  the chance to send ERROR; you are not penalized while you wait).
 - There is no undo: a mistyped packet is a real move. Type carefully.
 - If the live graph window causes problems, start with `--no-graph` and type `graph` to save the PNG.
 
@@ -57,7 +59,7 @@ On another computer, use `--host <server IP>` on the client and `--host 0.0.0.0`
 | Option | Meaning |
 |---|---|
 | `--timeout 60` | response time limit in seconds (Rule 3); the server's value is used by both programs |
-| `--wait-grace 5` | seconds before an automatic WAIT when your window is closed |
+| `--wait-grace` | seconds before an automatic WAIT when your window is closed (default: the `--timeout` value); the server's value is used |
 | `--port 5050`, `--host 127.0.0.1` | connection address |
 | `--machine-len 10`, `--machine-rwnd 100` | data length / window of the machine's packets |
 | `--seed N` | repeatable machine behaviour |

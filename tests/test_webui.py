@@ -143,3 +143,11 @@ def test_launcher_commands():
     assert cmds["B"][cmds["B"].index("--seed") + 1] == "7"
     two = runner.commands({"mode": "two"})
     assert "--player" not in two["B"]
+
+
+def test_launcher_wait_grace_defaults_to_the_time_limit():
+    runner = Runner()
+    runner.ports = {"A": 1, "B": 2}
+    for cfg in ({"mode": "two", "timeout": "45"}, {"mode": "auto", "timeout": "45", "wait_grace": ""}):
+        a = runner.commands(cfg)["A"]
+        assert a[a.index("--wait-grace") + 1] == "45.0"

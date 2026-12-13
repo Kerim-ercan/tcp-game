@@ -57,7 +57,9 @@ class Settings:
     port: int = 5050
     player: str = "human"  # human | machine
     timeout: float = 60.0
-    wait_grace: float = 5.0
+    # seconds before an automatic WAIT when this side's window is closed; None = the
+    # response time limit, so a blocked player still has the whole limit to send ERROR
+    wait_grace: Optional[float] = None
     machine: MachineConfig = field(default_factory=MachineConfig)
     machine_delay: float = 0.8
     script: Optional[str] = None
@@ -73,6 +75,8 @@ class Settings:
 class App:
     def __init__(self, settings: Settings):
         self.s = settings
+        if settings.wait_grace is None:
+            settings.wait_grace = settings.timeout
         self.me = "A" if settings.role == "server" else "B"
         self.peer = other(self.me)
         self.engine = GameEngine()
@@ -183,6 +187,9 @@ class App:
         if self.s.graph:
             from .timeline import Timeline
             self.timeline = Timeline(self.engine, me=self.me, live=True, title=f"TCP Game ({self.mode})")
+        # the first turn is timed from the start of the game, not from the start of the program
+        # (the server may wait a long time for the client to connect)
+        self.turn_started = time.monotonic()
         try:
             while self.running:
                 if self.quit_requested:

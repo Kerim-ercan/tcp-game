@@ -44,7 +44,7 @@ type 'help' for commands
 > 120 70 100 40
 #20  B -> A (you)  seq=120 ack=70 rwnd=100 len=40          [score A 0 : 0 B]
 #21  A -> B        seq=70 ack=160 rwnd=0 len=10            [score A 0 : 0 B]
--- your turn (B): the other side's window is closed, you cannot send data. ERROR if the last packet was impossible, else WAIT (automatic in 1 s)
+-- your turn (B): the other side's window is closed. ERROR if the last packet was impossible, a 1-byte zero-window probe, or WAIT (automatic in 1 s)
 > WAIT
 #22  B -> A (you)  WAIT  (window closed, turn goes back)   [score A 0 : 0 B]
 #23  TIMEOUT: A did not respond within 3 s

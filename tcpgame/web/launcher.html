@@ -52,7 +52,8 @@
   </div>
   <div class="opts" id="optsGame">
     <label>time limit <input type="number" id="timeout" value="60" min="1"> s</label>
-    <label>auto WAIT after <input type="number" id="waitGrace" value="5" min="0.5" step="0.5"> s</label>
+    <label>auto WAIT after <input type="number" id="waitGrace" value="" placeholder="= limit" min="0.5" step="0.5"
+      title="Empty: the same as the time limit, so a blocked player still has the whole limit to send ERROR"> s</label>
     <label><input type="checkbox" id="assist"> TCP state panels</label>
   </div>
   <div class="opts" id="optsAuto" style="display:none">

@@ -32,8 +32,9 @@ def build_parser() -> argparse.ArgumentParser:
                    help="machine = this program plays itself (auto mode)")
     p.add_argument("--timeout", type=float, default=60.0,
                    help="response time limit in seconds (Rule 3, default 60; the server's value is used)")
-    p.add_argument("--wait-grace", type=float, default=5.0,
-                   help="seconds before an automatic WAIT when your window is closed (default 5)")
+    p.add_argument("--wait-grace", type=float, default=None,
+                   help="seconds before an automatic WAIT when your window is closed (default: the response "
+                        "time limit, so the blocked player can still send ERROR; the server's value is used)")
     m = p.add_argument_group("machine player (auto mode)")
     m.add_argument("--no-traps", action="store_true", help="never send impossible packets on purpose")
     m.add_argument("--no-loss", action="store_true", help="never pretend that a packet was lost")
