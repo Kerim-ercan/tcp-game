@@ -203,10 +203,13 @@ async function poll() {
   } catch (e) {
     if (!offline) {
       offline = true;
-      const over = S && S.status === "over";
-      $("banner").textContent = over ? "Game over — the program has finished" : "The game program is not running";
-      $("banner").style.display = "block";
-      if (S) { S.status = "over"; render(); }
+      // the program has ended (End game, Stop or the end of a replay): show the final result
+      const played = S && (S.status === "playing" || S.status === "over");
+      $("banner").textContent = played ? `Game over · ${resultText(S.score)}` : "The game program is not running";
+      // in the launcher the page is shown three times (A, timeline, B): the player
+      // panels show the result in their title, so only the timeline shows the banner
+      $("banner").style.display = view === "controls" ? "none" : "block";
+      if (played) { S.status = "over"; render(); }
     }
   }
   setTimeout(poll, offline ? 1500 : 250);
@@ -239,6 +242,22 @@ $("btnFill").onclick = () => {
 
 function fmtPacket(e) { return `seq=${e.seq} ack=${e.ack} rwnd=${e.rwnd} len=${e.len}`; }
 
+// The game has no target score (Rule 4: it runs until the players end it), so the
+// result is decided by the score at the moment it ends.
+function resultText(sc) {
+  const score = `A ${sc.A} : ${sc.B} B`;
+  if (sc.A === sc.B) return `draw · ${score}`;
+  return `${sc.A > sc.B ? "A" : "B"} wins · ${score}`;
+}
+
+// tell the launcher page (if this page is inside it) how the game ended
+let reportedResult = false;
+function reportResult() {
+  if (reportedResult || window.parent === window || !S) return;
+  reportedResult = true;
+  window.parent.postMessage({type: "tcpgame-over", result: resultText(S.score)}, "*");
+}
+
 function render() {
   if (!S) return;
   const me = S.me, peer = S.peer;
@@ -266,16 +285,17 @@ function render() {
     hint = S.role === "server" ? "Start the client program (player B)." : "Connecting to the server (player A)…";
   } else if (S.status === "over") {
     t.classList.add("over");
-    title = `Game over · A ${S.score.A} : ${S.score.B} B`;
+    title = `Game over · ${resultText(S.score)}`;
+    reportResult();
     hint = "Log, events and timeline.png are saved in " + S.out_dir;
   } else if (S.my_turn) {
     if (kind === "machine") { title = "The machine is thinking…"; }
     else if (kind === "script") { title = "The script is playing…"; }
     else if (S.can_wait) {
       t.classList.add("warn"); title = "Your turn · the other side's window is closed";
-      hint = "You cannot send data. Press WAIT to hand the turn back" +
+      hint = "You cannot send new data. Press WAIT to hand the turn back" +
              (S.wait_left != null ? ` (automatic in ${Math.ceil(S.wait_left - (performance.now() - fetchedAt) / 1000)} s)` : "") +
-             ", or ERROR if the last packet was impossible.";
+             ", send a 1-byte zero-window probe (len 1), or ERROR if the last packet was impossible.";
     } else if (S.probe) {
       t.classList.add("warn"); title = "Your turn · both windows are closed";
       hint = "You may send a 1-byte probe (len 1), or ERROR.";
@@ -314,10 +334,11 @@ function render() {
 
   // controls
   const canPlay = S.status === "playing" && S.my_turn && kind === "human";
-  $("btnSend").disabled = !canPlay || S.can_wait;
+  // a closed window still allows a 1-byte zero-window probe (rule V7), so Send stays enabled
+  $("btnSend").disabled = !canPlay;
   $("btnError").disabled = !canPlay;
   $("btnWait").disabled = !canPlay || !S.can_wait;
-  $("btnFill").disabled = !canPlay || S.can_wait;
+  $("btnFill").disabled = !canPlay;
   ["seq", "ack", "rwnd", "len"].forEach(k => $(k).disabled = kind !== "human" || S.status === "over");
   $("btnQuit").disabled = S.status === "over" || kind !== "human";
   $("btnGraph").disabled = S.status === "over" || kind !== "human";

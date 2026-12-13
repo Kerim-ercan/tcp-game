@@ -24,6 +24,12 @@
   #start { background: #22c55e; color: #052e16; } #stop { background: #f87171; color: #450a0a; }
   .go button:disabled { opacity: .4; cursor: not-allowed; }
   #status { color: #d1d5db; font-size: 13px; min-width: 120px; text-align: right; }
+  /* while a game runs, mode and settings are locked: they only apply when a game starts */
+  header.locked #modes, header.locked .opts { opacity: .45; }
+  header.locked #modes button, header.locked .opts input, header.locked .opts select,
+  header.locked .opts label { cursor: not-allowed; }
+  #lockNote { display: none; align-items: center; gap: 6px; color: #fbbf24; font-size: 13px; white-space: nowrap; }
+  header.locked #lockNote { display: flex; }
   main { flex: 1; min-height: 0; display: grid; grid-template-columns: 390px 1fr 390px; gap: 0; }
   main iframe { border: 0; width: 100%; height: 100%; background: #f4f5f7; }
   main .mid { border-left: 1px solid var(--line); border-right: 1px solid var(--line); }
@@ -57,6 +63,13 @@
   <div class="opts" id="optsCase" style="display:none">
     <select id="case"></select>
     <label>step <input type="number" id="speed" value="1.2" min="0.05" max="2" step="0.1"> s</label>
+  </div>
+  <div id="lockNote" title="Mode and settings apply when a game starts. Press Stop to change them.">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+         stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>
+    </svg>
+    locked while the game runs · Stop to change
   </div>
   <div class="go">
     <span id="status">not running</span>
@@ -93,14 +106,44 @@ const $ = id => document.getElementById(id);
 let mode = "two";
 let running = false;
 let shownFor = null;
+let lastResult = null;  // "A wins · A 2 : 1 B", sent by the player pages when the game ends
 
-document.querySelectorAll("#modes button").forEach(b => b.onclick = () => {
-  mode = b.dataset.mode;
-  document.querySelectorAll("#modes button").forEach(x => x.classList.toggle("on", x === b));
+window.addEventListener("message", e => {
+  let host = "";
+  try { host = new URL(e.origin).hostname; } catch (err) { return; }
+  if (host !== location.hostname || !e.data || e.data.type !== "tcpgame-over") return;
+  lastResult = String(e.data.result || "");
+  if (!running && shownFor) $("status").textContent = `game over · ${lastResult}`;
+});
+
+function selectMode(m) {
+  mode = m;
+  document.querySelectorAll("#modes button").forEach(x => x.classList.toggle("on", x.dataset.mode === m));
   $("optsGame").style.display = mode === "case" ? "none" : "flex";
   $("optsAuto").style.display = mode === "auto" ? "flex" : "none";
   $("optsCase").style.display = mode === "case" ? "flex" : "none";
-});
+}
+document.querySelectorAll("#modes button").forEach(b => b.onclick = () => selectMode(b.dataset.mode));
+
+// Mode and settings are passed to the two programs when they start, so changing
+// them during a game would do nothing: lock them while a game runs, and show the
+// settings the running game was started with (also after a page reload).
+function setLocked(on) {
+  document.querySelector("header").classList.toggle("locked", on);
+  document.querySelectorAll("#modes button, .opts input, .opts select").forEach(el => {
+    el.disabled = on;
+    el.title = on ? "Locked while the game runs. Press Stop to change it." : "";
+  });
+}
+
+function showConfig(cfg) {
+  if (!cfg || !cfg.mode) return;
+  selectMode(cfg.mode);
+  const values = {timeout: cfg.timeout, waitGrace: cfg.wait_grace, mlen: cfg.machine_len, speed: cfg.speed};
+  for (const [id, v] of Object.entries(values)) if (v != null && v !== "") $(id).value = v;
+  for (const id of ["traps", "loss", "assist"]) if (cfg[id] != null) $(id).checked = !!cfg[id];
+  if (cfg.case && [...$("case").options].some(o => o.value === cfg.case)) $("case").value = cfg.case;
+}
 
 fetch("/api/cases").then(r => r.json()).then(cases => {
   const groups = {"two-player": "Two-player mode", "auto": "Auto mode (vs machine)", "sample": "Sample run"};
@@ -115,7 +158,8 @@ fetch("/api/cases").then(r => r.json()).then(cases => {
 
 function config() {
   return {mode, timeout: $("timeout").value, wait_grace: $("waitGrace").value, machine_len: $("mlen").value,
-          traps: $("traps").checked, loss: $("loss").checked, case: $("case").value, speed: $("speed").value};
+          traps: $("traps").checked, loss: $("loss").checked, case: $("case").value, speed: $("speed").value,
+          assist: $("assist").checked};
 }
 
 function show(st) {
@@ -131,18 +175,23 @@ function show(st) {
 
 function update(st) {
   running = st.running;
+  if (running) showConfig(st.config);
+  setLocked(running);
   $("start").textContent = running ? "Restart" : (shownFor ? "New game" : "Start");
   $("stop").disabled = !running;
   if (running) $("status").textContent = "game running";
-  else if (shownFor) $("status").textContent = "game over";
+  else if (shownFor) $("status").textContent = lastResult ? `game over · ${lastResult}` : "game over";
   else $("status").textContent = "not running";
 }
 
 $("start").onclick = async () => {
   $("start").disabled = true; $("status").textContent = "starting…";
+  const cfg = config();
+  setLocked(true);
+  lastResult = null;
   try {
     const st = await (await fetch("/api/start", {method: "POST", headers: {"Content-Type": "application/json"},
-                                               body: JSON.stringify(config())})).json();
+                                               body: JSON.stringify(cfg)})).json();
     shownFor = null; show(st); update(st);
   } finally { $("start").disabled = false; }
 };
