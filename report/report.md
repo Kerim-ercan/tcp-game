@@ -27,6 +27,8 @@ The TCP Game is a turn-based game played on a simplified TCP-like protocol. Two 
 | machine.py | The machine player of auto mode |
 | app.py | Main loop: text interface, network, timers, live timeline |
 | timeline.py | Packet timeline graph (Matplotlib), live window and PNG |
+| webui.py, web/player.html | Optional browser interface of one program: packet fields, ERROR / WAIT buttons, score, timer and a live packet timeline |
+| launcher.py, web/launcher.html | Demo launcher: starts both programs on this computer and shows A's controls, the shared timeline and B's controls on one page |
 
 **One engine, two copies.** Both programs run the same deterministic engine. Every local move is sent to the other program and applied locally; every received move is applied in the same way. Because the game is turn-based there is one total order of moves, so both engines always hold the same history, state and score (see Section 5).
 
@@ -47,6 +49,8 @@ python -m tcpgame --role client
 ```
 
 Useful options: `--timeout 60` (response time limit, adjustable; the server's value is used by both), `--host`, `--port`, `--no-graph`, `--script FILE`. A human types `seq ack rwnd len` (for example `10 20 100 5`), `ERROR`, `WAIT`, `score`, `log`, `graph`, `help` or `quit`. At the end each program writes game.log, events.json and timeline.png.
+
+**Browser interface.** The same programs can also be played from a web page (Python standard library only). `python -m tcpgame.launcher` opens one page that starts both programs on this computer, in two-player mode, auto mode (traps and pretended losses off by default) or as a replay of a scripted case, and shows player A's controls, the live packet timeline and player B's controls side by side. Alternatively, `--gui` added to the commands above gives each program its own page. The browser interface only sends the same typed commands to the program; the game logic, the validity checks and the messages are exactly the same as in the text interface, and validity is still never shown before a scenario is finished.
 
 ## 2. Message Format
 
@@ -157,4 +161,4 @@ Log of player A (game.log; player B's log shows the same events and the same sco
 | Emre Uludaşdemir | TCP state and validity rules (tcpstate.py, validator.py): sequence/ack checks, duplicate ACKs, fast retransmit and Go-Back-N, rwnd rules; report sections 3 and 4 |
 | Aksel Uğur | Game engine (game.py): turns, ERROR scenarios 1-3, cancelling, scoring, rwnd = 0 handling and the response time limit; report section 5 |
 | Erkan Öztürk | Machine player and auto mode (machine.py), packet timeline graph (timeline.py); report sections 6 and 7 (sample run) |
-| Kerim Ercan | Protocol and socket layer (protocol.py, net.py), message format, main program and text interface (app.py, main.py), tests and scripted cases; report sections 1 and 2 |
+| Kerim Ercan | Protocol and socket layer (protocol.py, net.py), message format, main program and text interface (app.py, main.py), browser interface and demo launcher (webui.py, launcher.py), tests and scripted cases; report sections 1 and 2 |
