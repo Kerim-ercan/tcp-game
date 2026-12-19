@@ -202,11 +202,7 @@ $("stop").onclick = async () => {
 };
 
 async function poll() {
-  try {
-    const st = await (await fetch("/api/status")).json();
-    update(st);
-    if (st.running) show(st);  // after a page reload: bring the running game back
-  } catch (e) { $("status").textContent = "launcher stopped"; }
+  try { update(await (await fetch("/api/status")).json()); } catch (e) { $("status").textContent = "launcher stopped"; }
   setTimeout(poll, 1000);
 }
 poll();

@@ -399,10 +399,7 @@ function drawTimeline() {
   const notesW = W > 600 ? Math.min(320, W * 0.3) : 0;
   const xa = 80, xb = W - notesW - 60;
   const me = S ? S.me : "A";
-  // without an outcome column (narrow window) the outcome gets its own lines under the packet
-  const below = e => !notesW && e.note && e.kind !== "TIMEOUT" ? wrap(e.note, Math.floor((xb - xa - 16) / 6)) : [];
-  const H = TOP + events.reduce((h, e) => h + ROW + below(e).length * 15, 0) + 30;
-  let yNext = TOP;
+  const H = TOP + events.length * ROW + 30;
   const out = [];
   out.push(`<svg width="${W}" height="${H}" xmlns="http://www.w3.org/2000/svg">`);
   out.push(`<defs>`);
@@ -418,9 +415,8 @@ function drawTimeline() {
   }
   if (notesW) out.push(`<text x="${xb + 40}" y="22" font-size="12" font-weight="700" fill="${C.muted}">outcome</text>`);
 
-  events.forEach(e => {
-    const y0 = yNext, y1 = y0 + ROW - 12;
-    yNext += ROW + below(e).length * 15;
+  events.forEach((e, i) => {
+    const y0 = TOP + i * ROW, y1 = y0 + ROW - 12;
     const xs = e.side === "A" ? xa : xb, xr = e.side === "A" ? xb : xa;
     const mid = (xa + xb) / 2;
     out.push(`<text x="${xa - 14}" y="${y0 + 14}" text-anchor="end" font-size="12" fill="${C.muted}">#${e.n}</text>`);
@@ -455,8 +451,8 @@ function drawTimeline() {
         const lines = wrap(e.note, Math.floor(notesW / 7));
         out.push(`<rect x="${xb + 34}" y="${y0 - 2}" width="3" height="${lines.length * 15 + 4}" fill="${e.kind === "TIMEOUT" || /wrong|both -1/.test(e.note) ? C.err : C.retx}"/>`);
         lines.forEach((ln, j) => out.push(`<text x="${xb + 42}" y="${y0 + 11 + j * 15}" font-size="12" fill="${C.ink}">${esc(ln)}</text>`));
-      } else {
-        below(e).forEach((ln, j) => out.push(`<text x="${mid}" y="${y1 + 15 + j * 15}" text-anchor="middle" font-size="12" fill="${C.err}" stroke="#fff" stroke-width="4" paint-order="stroke">${esc(ln)}</text>`));
+      } else if (e.kind !== "TIMEOUT") {
+        out.push(`<text x="${xa + 8}" y="${y0 + 2}" font-size="11" fill="${C.err}">${esc(e.note)}</text>`);
       }
     }
   });
