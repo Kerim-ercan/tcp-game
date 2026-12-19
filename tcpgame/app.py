@@ -184,7 +184,9 @@ class App:
             def reader():
                 for line in sys.stdin:
                     self.lines.put(line.strip())
-                if not self.machine:  # the machine plays on without a keyboard
+                # the machine plays on without a keyboard; in --gui mode the browser is the input
+                # (on Windows a NUL stdin reports isatty() == True and hits EOF at once)
+                if not self.machine and not self.s.gui:
                     self.lines.put("quit")
             threading.Thread(target=reader, daemon=True).start()
 
