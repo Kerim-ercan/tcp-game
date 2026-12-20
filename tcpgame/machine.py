@@ -4,7 +4,7 @@ The machine uses the same engine as the background check, so it always
 knows whether the human's packet is impossible:
   * the human sent an impossible packet          -> ERROR (scenario 1)
   * its own trap was answered normally            -> ERROR (scenario 2)
-  * its window into the human is closed           -> WAIT, or a 1-byte probe
+  * its window into the human is closed           -> nothing is sent (WAIT: the turn goes back)
   * otherwise                                     -> a valid packet
 
 Two behaviours can be switched off (the demo runs with both off):
@@ -65,7 +65,11 @@ class MachinePlayer:
             ack = choices[0]  # pretend the new data was lost: repeat the old ack
         rwnd = max(me.rwnd_floor(), self.config.rwnd)
         usable = me.usable_window()
-        length = max(1, min(self.config.length, usable)) if usable >= 1 else 1  # 1 = zero-window probe
+        # The machine sends nothing into a closed window: decide() returns WAIT. It gets here with
+        # usable < 1 only if the human handed the turn back because the machine's own window is
+        # closed too (impossible with the demo settings, rwnd 100 and no pretended loss); then the
+        # 1-byte probe carries its window update.
+        length = max(1, min(self.config.length, usable))
         packet = Packet(seq, ack, rwnd, length)
         assert engine.check(self.side, packet) == [], (packet, engine.check(self.side, packet))
         return packet

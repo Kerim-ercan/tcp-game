@@ -169,12 +169,12 @@ def test_rwnd_zero_turn_goes_back_and_closer_is_timed():
     engine.send_packet("A", P(10, 100, 0, 10))  # A received 100 bytes: rwnd 0 is legal
     assert engine.pending is None
     assert engine.must_send == "B" and engine.blocked("B") and engine.can_wait("B")
-    assert engine.timer_side() is None  # the blocked side is not timed
+    assert engine.timer_side() == "A"  # the side that closed the window is timed, not the blocked side
     assert engine.check("B", P(100, 20, 100, 2))  # data beyond the closed window: impossible
     assert engine.check("B", P(100, 20, 100, 1)) == []  # a 1-byte zero-window probe is legal
     engine.send_wait("B")
     assert engine.must_send == "A"
-    assert engine.timer_side() == "A"  # the side that closed the window is timed
+    assert engine.timer_side() == "A"
     engine.timeout("A")
     assert engine.score == {"A": -1, "B": 0}
     # A sends again and reopens its window; it received nothing new, so any rwnd >= 0 is fine
@@ -191,6 +191,63 @@ def test_wait_not_allowed_with_open_window():
         engine.send_wait("A")
 
 
+def test_no_time_limit_before_the_first_packet():
+    """Rule 3: the limit runs after a packet arrives."""
+    engine = GameEngine()
+    assert engine.timer_side() is None
+    with pytest.raises(IllegalMove):
+        engine.timeout("A")
+    engine.send_error("A")  # a wrong ERROR is not a packet either
+    assert engine.timer_side() is None
+    engine.send_packet("A", P(0, 0, 100, 10))
+    assert engine.timer_side() == "B"
+
+
+def test_side_that_closed_the_window_can_take_the_turn():
+    engine = GameEngine()
+    play(engine, [("A", P(0, 0, 100, 10)), ("B", P(0, 10, 100, 100))])
+    assert not engine.can_take_turn("B")  # A's window is open: normal turn order
+    engine.send_packet("A", P(10, 100, 0, 10))
+    assert engine.can_take_turn("A") and not engine.can_take_turn("B")
+    engine.send_wait("B", requested=True)
+    engine.send_packet("A", P(20, 100, 50, 10))
+    assert engine.pending is None and engine.must_send == "B"
+
+
+@pytest.mark.parametrize("requested, expected", [(True, {"A": 0, "B": 1}), (False, {"A": -1, "B": -1})])
+def test_requested_wait_does_not_take_the_error_away(requested, expected):
+    """A closes B's window with an impossible packet (rwnd floor 90) and sends again.
+    If A asked for the turn, B has not answered yet and can still say ERROR (scenario 1).
+    If B let the whole limit pass, it has missed the packet and A's next packet ends
+    scenario 3."""
+    engine = GameEngine()
+    play(engine, [("A", P(0, 0, 100, 10)), ("B", P(0, 10, 100, 10))])
+    engine.send_packet("A", P(10, 10, 0, 10))
+    assert engine.pending is not None
+    engine.send_wait("B", requested=requested)
+    engine.send_packet("A", P(20, 10, 100, 10))
+    if requested:
+        engine.send_error("B")
+    assert engine.score == expected and engine.pending is None and engine.must_send == "A"
+
+
+def test_mutual_block_turn_goes_back_once():
+    """Both windows are closed: B sends nothing, A (who closed its window last) is timed and
+    must reopen it. A cannot hand the turn back again."""
+    engine = GameEngine()
+    play(engine, [("A", P(0, 0, 100, 10)), ("B", P(0, 10, 100, 100)), ("A", P(10, 100, 0, 100))])
+    assert engine.blocked("A") and engine.blocked("B")
+    assert engine.can_wait("B") and engine.timer_side() == "A"
+    engine.send_wait("B")
+    assert engine.must_send == "A" and engine.timer_side() == "A" and not engine.can_wait("A")
+    engine.timeout("A")
+    assert engine.score == {"A": -1, "B": 0} and not engine.can_wait("A")
+    with pytest.raises(IllegalMove):
+        engine.send_wait("A")
+    engine.send_packet("A", P(110, 100, 50, 1))  # the 1-byte probe carries the window update
+    assert engine.pending is None and not engine.blocked("B")
+
+
 def test_mutual_block_allows_one_byte_probe():
     engine = GameEngine()
     play(engine, [("A", P(0, 0, 100, 10)), ("B", P(0, 10, 100, 100))])
@@ -198,7 +255,6 @@ def test_mutual_block_allows_one_byte_probe():
     assert engine.pending is None
     assert engine.blocked("B") and engine.blocked("A")
     assert engine.must_send == "B" and engine.probe_allowed("B")
-    assert engine.timer_side() == "B"
     assert engine.check("B", P(100, 110, 0, 2))  # more than one byte: impossible
     assert engine.check("B", P(100, 110, 0, 1)) == []  # 1-byte zero-window probe
     engine.send_packet("B", P(100, 110, 60, 1))  # probe that also reopens B's window
@@ -210,7 +266,7 @@ def test_one_side_blocked_may_probe_instead_of_wait():
     engine = GameEngine()
     play(engine, [("A", P(0, 0, 100, 10)), ("B", P(0, 10, 100, 100)), ("A", P(10, 100, 0, 10))])
     assert engine.can_wait("B") and engine.probe_allowed("B")
-    assert engine.timer_side() is None  # the blocked side is still not timed
+    assert engine.timer_side() == "A"  # the blocked side is not timed
     engine.send_packet("B", P(100, 20, 100, 1))  # zero-window probe (persist timer)
     assert engine.pending is None and engine.events[-1].probe
     assert engine.must_send == "A" and engine.timer_side() == "A"

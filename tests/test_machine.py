@@ -80,3 +80,34 @@ def test_engine_survives_random_human_moves(seed):
                     good = Packet(good.seq + rng.randint(-5, 5), good.ack + rng.randint(-5, 5), good.rwnd, good.length)
                 engine.send_packet("A", good)
         assert sum(engine.score.values()) - before in (-2, -1, 0, 1)
+
+
+@pytest.mark.parametrize("seed", range(20))
+def test_demo_machine_sends_nothing_into_a_closed_window(seed):
+    """Demo settings (no traps, no pretended loss, rwnd 100) against a human who sends valid
+    packets of any size and closes the window again and again: every packet of the machine has
+    length min(maximum length, free window) and it never sends when the free window is 0."""
+    rng = random.Random(seed)
+    engine = GameEngine()
+    machine = MachinePlayer("B", MachineConfig(traps=False, loss=False, length=40))
+    silent = 0
+    for _ in range(400):
+        if engine.must_send == "B":
+            machine.config.length = rng.choice([1, 10, 40, 100])
+            free = engine.sides["B"].usable_window()
+            kind, packet = machine.decide(engine)
+            if free < 1:
+                assert kind == "WAIT"
+                silent += 1
+                engine.send_wait("B")
+            else:
+                assert kind == "PKT" and packet.length == min(machine.config.length, free) and packet.rwnd == 100
+                engine.send_packet("B", packet)
+        else:
+            me = engine.sides["A"]
+            rwnd = rng.choice([me.rwnd_floor(), me.rwnd_floor(), 100])
+            length = rng.choice([1, 10, 100])
+            engine.send_packet("A", Packet(me.expected_seq(), rng.choice(me.ack_choices()), max(rwnd, me.rwnd_floor()),
+                                           max(1, min(length, me.usable_window()))))
+    assert engine.score == {"A": 0, "B": 0} and engine.pending is None
+    assert silent > 0

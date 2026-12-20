@@ -1,8 +1,9 @@
-[server / player A] listening on 127.0.0.1:5090 ...
+[server / player A] listening on 127.0.0.1:5390 ...
 connected. mode: two-player  (A: human, B: human)
-you are player A. response time limit: 3 s. A sends first.
+you are player A. response time limit: 3 s, from the first packet on. A sends first.
 start: seq=0 ack=0 rwnd=100 on both sides, score A 0 : 0 B
 type 'help' for commands
+-- your turn (A): enter seq ack rwnd len, or ERROR
 > 0 0 100 10
 #1   A -> B (you)  seq=0 ack=0 rwnd=100 len=10             [score A 0 : 0 B]
 #2   B -> A        seq=0 ack=10 rwnd=100 len=20            [score A 0 : 0 B]
@@ -45,9 +46,10 @@ type 'help' for commands
 -- your turn (A): enter seq ack rwnd len, or ERROR
 > 70 160 0 10
 #21  A -> B (you)  seq=70 ack=160 rwnd=0 len=10            [score A 0 : 0 B]
-#22  B -> A        WAIT  (window closed, turn goes back)   [score A 0 : 0 B]
--- your turn (A): enter seq ack rwnd len, or ERROR
+-- B's window is closed, it cannot send data. You (A) send the next packet; the time limit runs for you
+#22  B -> A        no packet (window closed)               [score A 0 : 0 B]
    (script: no response for 4 s)
+-- your turn (A): enter seq ack rwnd len, or ERROR
 #23  TIMEOUT: A did not respond within 3 s
    >>> A did not respond in time; A -1  | score A -1 : 0 B
 -- your turn (A): enter seq ack rwnd len, or ERROR

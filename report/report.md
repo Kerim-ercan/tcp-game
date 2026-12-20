@@ -48,7 +48,7 @@ python -m tcpgame --role server --player machine --no-traps --no-loss
 python -m tcpgame --role client
 ```
 
-Useful options: `--timeout 60` (response time limit, adjustable; the server's value is used by both), `--host`, `--port`, `--no-graph`, `--script FILE`. A human types `seq ack rwnd len` (for example `10 20 100 5`), `ERROR`, `WAIT`, `score`, `log`, `graph`, `help` or `quit`. At the end each program writes game.log, events.json and timeline.png.
+Useful options: `--timeout 60` (response time limit, adjustable; the server's value is used by both), `--host`, `--port`, `--no-graph`, `--script FILE`. A human types `seq ack rwnd len` (for example `10 20 100 5`), `ERROR`, `score`, `log`, `graph`, `help` or `quit`. In the machine's terminal `len N` sets the longest packet the machine sends, also while the game is running. At the end each program writes game.log, events.json and timeline.png.
 
 **Browser interface.** The same programs can also be played from a web page (Python standard library only). `python -m tcpgame.launcher` opens one page that starts both programs on this computer, in two-player mode, auto mode (traps and pretended losses off by default) or as a replay of a scripted case, and shows player A's controls, the live packet timeline and player B's controls side by side. Alternatively, `--gui` added to the commands above gives each program its own page. The browser interface only sends the same typed commands to the program; the game logic, the validity checks and the messages are exactly the same as in the text interface, and validity is still never shown before a scenario is finished.
 
@@ -58,10 +58,11 @@ Messages are JSON objects, one per line, sent over the TCP connection. `n` is th
 
 | Message | Example | Meaning |
 |---|---|---|
-| HELLO | `{"type":"HELLO","version":1,"player":"human","timeout":60.0,"wait_grace":60.0}` | First message of both programs: player kind and time settings (the server's settings are used) |
+| HELLO | `{"type":"HELLO","version":2,"player":"human","timeout":60.0,"wait_grace":60.0}` | First message of both programs: player kind and time settings (the server's settings are used) |
 | PKT | `{"type":"PKT","n":7,"seq":30,"ack":10,"rwnd":100,"len":10}` | A game packet with all four values |
 | ERROR | `{"type":"ERROR","n":8}` | ERROR notification, sent instead of a packet; carries no seq, ack, rwnd or length |
-| WAIT | `{"type":"WAIT","n":9}` | The other side's window is closed, this side cannot send data and hands the turn back (Section 4) |
+| WAIT | `{"type":"WAIT","n":9}` | The other side's window is closed: this side sends no packet and the turn goes back (Section 4). With `"requested":true` it is the answer to TURN |
+| TURN | `{"type":"TURN","n":9}` | The player who closed the window has already entered the next packet and asks for the turn (Section 4). It creates no event |
 | TIMEOUT | `{"type":"TIMEOUT","n":10,"side":"A"}` | Sent by the program of the player who did not respond in time (Rule 3) |
 | RESULT | `{"type":"RESULT","n":10,"score":{"A":-1,"B":0},"hash":"3f1c..."}` | Confirmation of the score and of a hash of the whole history after every score change (plus `reject` with the reason when a message was not applied) |
 | BYE | `{"type":"BYE"}` | End of the game |
@@ -94,11 +95,12 @@ The checks for a packet from X to Y are:
 
 **What our program does.**
 
-- When it is X's turn but X's window into Y is closed, X cannot send new data. X has two legal moves: WAIT (the turn goes back to Y, the side that closed the window) or a 1-byte zero-window probe, as a TCP sender in the persist state does (rule V7 allows exactly one byte beyond a closed window). A human can also type ERROR (if the last packet looks impossible); otherwise the WAIT is sent automatically after a grace period (`--wait-grace`). By default the grace period equals the response time limit: a blocked player is never penalized, so there is no reason to take away any of the time it has to decide whether the packet that closed the window was impossible. The machine sends WAIT at once.
-- After a probe Y answers as usual: it may drop the probe byte (repeat its ack) or accept it, and may reopen its window.
-- After a WAIT, Y must send again (two packets in a row are allowed because the rules make it necessary). Y's next packet is its window update: Y received nothing new, so by V6 its rwnd may not shrink (any rwnd >= 0 only if its last rwnd was 0), but it may grow by any amount, so Y can reopen its window.
-- **Penalty.** The response timer does not run for the blocked side X. It runs for Y: if Y does not send within the time limit, Y loses the point. If Y keeps rwnd = 0, the same thing repeats.
-- **Both windows closed.** If X is blocked and Y is blocked too, a WAIT would only move the problem around, so WAIT is not allowed. Then the side whose turn it is must send the 1-byte zero-window probe and is timed as usual.
+- When it is X's turn but X's window into Y is closed, X sends nothing, and the next packet must come from Y, the side that closed the window (two packets in a row are allowed because the rules make it necessary). The players type nothing special for this: Y simply enters its next packet. Internally Y's program asks for the turn (TURN), X's program gives it back (WAIT) and the packet is sent. The machine gives the turn back by itself.
+- X can still type ERROR if the packet that closed the window looks impossible. If Y sends its next packet before X has decided, X keeps this right: the ERROR after Y's second packet is still scenario 1. If X lets the whole time limit pass, it has missed the packet.
+- Y's next packet is its window update: Y received nothing new, so by V6 its rwnd may not shrink (any rwnd >= 0 only if its last rwnd was 0), but it may grow by any amount, so Y can reopen its window.
+- **Penalty.** The response timer does not run for the blocked side X. It runs for Y, from the moment Y's packet with the closed window was sent: if Y does not send its next packet within the time limit, Y loses the point. If Y keeps rwnd = 0, the same thing repeats.
+- **Both windows closed.** The same rule applies: X sends nothing, and Y, who closed its window last, must act and is timed. Y cannot give the turn back again. Because a packet has at least one byte, Y's window update is then a 1-byte packet.
+- **Zero-window probe.** A TCP sender in the persist state may send one byte into a closed window, so exactly one byte is possible in TCP and is not an error (V7). A blocked human may do this but never has to; the machine does not do it. Y answers as usual: it may drop the byte (repeat its ack) or accept it.
 
 **Why.** In TCP the receiver that advertised a zero window is responsible for opening it again with a window update when its application frees buffer space; the blocked sender only waits (persist state) and occasionally probes. The player who closed the window is therefore the one that must act, and it is fair that it, and not the blocked player, receives the time penalty. The "normal" rule (the side that just received a packet must answer) changes exactly in this case.
 
@@ -115,11 +117,11 @@ The checks for a packet from X to Y are:
 | You do not respond within the time limit (Rule 3) | -1 |
 | You pretend that a packet was lost | 0 |
 
-**How a scenario is decided.** When the engine sees the first impossible packet P from X, it saves the state from before P and opens a scenario. Nothing is shown to anyone, not even to X. If Y answers with ERROR, scenario 1 ends. If Y answers normally (or with WAIT), the scenario waits for X's next move: ERROR ends scenario 2, a normal move ends scenario 3. In all three cases every packet from P onward is marked cancelled, the saved state is restored and X sends again from the last valid state. Only then do both programs print which packet was impossible, which rule it broke, the scenario and the new score. A wrong ERROR is void: the score changes and the same player must still send a proper packet.
+**How a scenario is decided.** When the engine sees the first impossible packet P from X, it saves the state from before P and opens a scenario. Nothing is shown to anyone, not even to X. If Y answers with ERROR, scenario 1 ends. If Y answers normally (or lets its turn pass because its window is closed), the scenario waits for X's next move: ERROR ends scenario 2, a normal move ends scenario 3. In all three cases every packet from P onward is marked cancelled, the saved state is restored and X sends again from the last valid state. Only then do both programs print which packet was impossible, which rule it broke, the scenario and the new score. A wrong ERROR is void: the score changes and the same player must still send a proper packet.
 
 **Keeping both sides in agreement.** Both programs apply the same moves in the same order to the same deterministic engine, so they compute the same score independently. After every score change each program also sends RESULT with its score and a hash of the whole history; the receiver compares it with its own value for the same event number. If they ever differed, both programs would print a warning and the client would take the server's score. In all tests the hashes match.
 
-**Time limit.** The default limit is 60 s and is adjustable (`--timeout`). Both engines compute the same "side that must send"; that side's program runs the timer, applies the penalty and sends TIMEOUT so the other program applies it too. The timer restarts, so a player who stays silent loses one point per period. The time limit is a game penalty, not a TCP timer: there is no retransmission timeout.
+**Time limit.** The default limit is 60 s and is adjustable (`--timeout`). It runs after a packet arrives, so nobody is timed before the first packet of the game. Both engines compute the same "side that must send"; that side's program runs the timer, applies the penalty and sends TIMEOUT so the other program applies it too. The timer restarts, so a player who stays silent loses one point per period. The time limit is a game penalty, not a TCP timer: there is no retransmission timeout.
 
 ## 6. Auto Mode
 
@@ -127,11 +129,11 @@ The machine player uses the same engine as the background check, so it always kn
 
 **Detecting errors.** If the human's last packet is impossible, the machine answers with ERROR (scenario 1); it never misses one. A wrong ERROR from the human is handled by the engine like any other. If the human missed one of the machine's traps, the machine reports it with ERROR (scenario 2).
 
-**Building packets.** seq is the value rule V2 requires (new data, or the fast retransmission and Go-Back-N resends after three duplicate ACKs). ack accepts all in-order data (the largest value V5 allows). rwnd is a configured value (100) but never below the floor of V6. length is the configured length (10, `--machine-len`) reduced to the usable window. If its window is closed it sends WAIT, or the 1-byte probe when both windows are closed. Every packet it builds is checked by the validator before it is sent.
+**Building packets.** seq is the value rule V2 requires (new data, or the fast retransmission and Go-Back-N resends after three duplicate ACKs). ack accepts all in-order data (the largest value V5 allows). rwnd is a configured value (100) but never below the floor of V6. length is the smaller of the configured length (10; `--machine-len`, or `len N` typed in the machine's terminal during the game) and the usable window. If its window is closed it sends nothing and the turn goes back to the human. (Only with other settings than in the demo, when the machine has closed its own window as well and the human has given the turn back, it reopens its window with a 1-byte packet.) Every packet it builds is checked by the validator before it is sent.
 
 **Traps and pretended losses (normal play).** With probability 15 % it changes one value of a valid packet so that it becomes impossible: a sequence jump, an ack beyond the human's data, length 0, data beyond the human's window, an rwnd below the floor, or an ack that moves backwards. With probability 20 % it pretends that the human's new data was lost and repeats its old ack. Both behaviours are switched off with `--no-traps` and `--no-loss`; then the machine receives every packet correctly and always sends valid packets, as in the demo.
 
-**Testing.** Property tests let two machines play thousands of moves with different window sizes: with both switches off no packet is ever impossible and the score stays 0 : 0; with traps on every trap is caught.
+**Testing.** Property tests let two machines play thousands of moves with different window sizes: with both switches off no packet is ever impossible and the score stays 0 : 0; with traps on every trap is caught. Another test plays the demo setting against a human who closes the window again and again: every packet of the machine has length min(maximum length, free window), and it never sends when the free window is 0.
 
 ## 7. Sample Run
 
@@ -142,7 +144,7 @@ The game below covers all six graded cases in one two-player game. It was produc
 | 1 Normal data exchange | #1-#5 | seq, ack and rwnd advance on both sides, score unchanged |
 | 2 Three duplicate ACKs | #6-#11 | B pretends A's bytes 20-29 were lost and repeats ack 20 three times (#6, #8, #10); A keeps sending new data and retransmits exactly after the third duplicate (#11) |
 | 3 Go-Back-N | #11-#16 | A resends bytes 20-29, 30-39 and 40-49 one per turn; B's ack advances only as they arrive (30, 40, 50) |
-| 4 Flow control | #17-#25 | A advertises a small window (rwnd 40, #19), B sends exactly 40 bytes (#20), A advertises rwnd 0 (#21), B sends WAIT (#22), A does not reopen in time and loses 1 point (#23), A reopens with rwnd 50 (#24) and B sends exactly 50 bytes (#25) |
+| 4 Flow control | #17-#25 | A advertises a small window (rwnd 40, #19), B sends exactly 40 bytes (#20), A advertises rwnd 0 (#21), B's window is closed and it sends nothing (#22), A does not reopen in time and loses 1 point (#23), A reopens with rwnd 50 (#24) and B sends exactly 50 bytes (#25) |
 | 5 Declaring ERROR | #26-#30 | A's ack 215 is impossible (B sent only 210 bytes, V4); B answers ERROR: B +1 (#27). B's ERROR after a valid packet is wrong: B -1 (#29), B then sends a proper packet (#30) |
 | 6 Missed error | #31-#38 | Scenario 2: A's ack goes backwards (V3, #31), B misses it, A reports it: A +1 (#33). Scenario 3: B sends length 0 (V1, #35), A misses it, B continues: both -1 (#37); B sends again from the last valid state (#38) |
 

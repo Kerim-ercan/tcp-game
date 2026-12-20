@@ -3,10 +3,11 @@
 Every message is one JSON object on one line (newline-delimited JSON over
 the TCP socket). Message types:
 
-    HELLO    {"type":"HELLO","version":1,"player":"human","timeout":60.0,"wait_grace":60.0}
+    HELLO    {"type":"HELLO","version":2,"player":"human","timeout":60.0,"wait_grace":60.0}
     PKT      {"type":"PKT","n":7,"seq":30,"ack":10,"rwnd":100,"len":10}
     ERROR    {"type":"ERROR","n":8}
-    WAIT     {"type":"WAIT","n":9}
+    WAIT     {"type":"WAIT","n":9}                  (plus "requested":true as the answer to TURN)
+    TURN     {"type":"TURN","n":9}                  (creates no event; see below)
     TIMEOUT  {"type":"TIMEOUT","n":10,"side":"B"}
     RESULT   {"type":"RESULT","n":10,"score":{"A":1,"B":0},"hash":"..."}
     BYE      {"type":"BYE"}
@@ -14,6 +15,11 @@ the TCP socket). Message types:
 `n` is the number of the game event the message creates (1, 2, 3, ...).
 Both programs count events the same way, so a wrong `n` means the two
 sides are out of step.
+
+TURN: the sender closed the other side's window (rwnd = 0) and its player has
+already entered the next packet. The blocked side answers with WAIT, so the
+packet can be sent at once. Only the side that holds the turn creates events;
+that is why the two programs can never create the same event number.
 """
 
 from __future__ import annotations
@@ -22,9 +28,9 @@ import json
 import re
 from dataclasses import dataclass
 
-PROTOCOL_VERSION = 1
+PROTOCOL_VERSION = 2
 
-MESSAGE_TYPES = {"HELLO", "PKT", "ERROR", "WAIT", "TIMEOUT", "RESULT", "BYE"}
+MESSAGE_TYPES = {"HELLO", "PKT", "ERROR", "WAIT", "TURN", "TIMEOUT", "RESULT", "BYE"}
 
 
 @dataclass(frozen=True)
@@ -70,7 +76,7 @@ def decode(line: str | bytes) -> dict:
         for key in ("n", "seq", "ack", "rwnd", "len"):
             if not isinstance(message.get(key), int):
                 raise ProtocolError(f"PKT without integer {key!r}: {line!r}")
-    if message["type"] in ("ERROR", "WAIT", "TIMEOUT") and not isinstance(message.get("n"), int):
+    if message["type"] in ("ERROR", "WAIT", "TURN", "TIMEOUT") and not isinstance(message.get("n"), int):
         raise ProtocolError(f"{message['type']} without event number: {line!r}")
     return message
 

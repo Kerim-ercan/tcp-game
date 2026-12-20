@@ -36,6 +36,7 @@ class Event:
     packet: Optional[Packet] = None
     retransmission: bool = False
     probe: bool = False
+    requested: bool = False  # WAIT only: the other side asked for the turn (see send_wait)
     cancelled: bool = False  # set when a scenario is resolved
     impossible: List[str] = field(default_factory=list)  # revealed when a scenario is resolved
     note: str = ""  # outcome text, set when the event resolves something
@@ -48,6 +49,8 @@ class Event:
             data["retransmission"] = True
         if self.probe:
             data["probe"] = True
+        if self.requested:
+            data["requested"] = True
         if self.cancelled:
             data["cancelled"] = True
         if self.impossible:
@@ -94,26 +97,44 @@ class GameEngine:
         return self.sides[side].blocked()
 
     def can_wait(self, side: str) -> bool:
-        """WAIT: this side's window into the peer is closed, the peer's is not.
-        The turn goes back to the side that closed the window."""
-        return self.blocked(side) and not self.blocked(other(side))
+        """This side's window into the peer is closed: it sends nothing and the turn
+        goes back to the side that closed the window. Only exception: the peer has
+        just handed the turn back itself (both windows are closed); then this side
+        must reopen its own window, otherwise the turn would go round for ever."""
+        return self.blocked(side) and not self._turn_came_back(side)
+
+    def _turn_came_back(self, side: str) -> bool:
+        """The last move that still counts is a WAIT of the other side."""
+        for event in reversed(self.events):
+            if event.kind in ("PKT", "WAIT") and not event.cancelled:
+                return event.kind == "WAIT" and event.side != side
+        return False
+
+    def can_take_turn(self, side: str) -> bool:
+        """`side` closed the window and the blocked peer holds the turn: the next
+        packet can only come from `side`, so it may send it without waiting."""
+        return side != self.must_send and self.can_wait(self.must_send)
 
     def probe_allowed(self, side: str) -> bool:
         """This side's window into the peer is closed: like TCP's persist timer,
-        it may send a 1-byte zero-window probe (or hand the turn back with WAIT).
-        When both windows are closed the probe is the only way forward."""
+        it may send a 1-byte zero-window probe. Nobody has to: normally the blocked
+        side sends nothing. When both windows are closed, the probe is the packet
+        that carries the window update."""
         return self.blocked(side)
 
     def timer_side(self) -> Optional[str]:
         """The side that loses a point if it does not respond in time (Rule 3).
 
-        Normally the side that must send. When that side's window is closed
-        (rwnd = 0 or full window) it cannot send data, it only hands the turn
-        back with WAIT, so it is never penalized: the side that closed the
-        window must send a window update and gets the time penalty.
+        The time limit runs after a packet arrives, so nobody is timed before
+        the first packet of the game. Normally the side that must send is timed.
+        When that side's window is closed (rwnd = 0 or full window) it cannot
+        send data, so it is never penalized: the side that closed the window
+        must send a window update and gets the time penalty.
         """
-        if self.can_wait(self.must_send):
+        if not any(event.kind == "PKT" for event in self.events):
             return None
+        if self.can_wait(self.must_send):
+            return other(self.must_send)
         return self.must_send
 
     def check(self, side: str, packet: Packet) -> List[str]:
@@ -161,14 +182,19 @@ class GameEngine:
         self._apply_packet(side, packet)
         return notes
 
-    def send_wait(self, side: str) -> List[str]:
-        """The side to move cannot send data because the peer's window is closed."""
+    def send_wait(self, side: str, requested: bool = False) -> List[str]:
+        """The side to move sends nothing because the peer's window is closed.
+
+        requested: the peer already has its next packet ready and asked for the
+        turn. `side` did not use its turn then, so an open scenario does not
+        move on: `side` can still answer with ERROR after that packet.
+        """
         self.version += 1
         self._require_turn(side, "WAIT")
         if not self.can_wait(side):
-            raise IllegalMove(f"WAIT from {side}, but its window is open (or both windows are closed: send a 1-byte zero-window probe)")
-        self.events.append(Event(self.next_n, "WAIT", side))
-        if self.pending is not None:
+            raise IllegalMove(f"WAIT from {side}, but its window is open (or both windows are closed and the turn came back)")
+        self.events.append(Event(self.next_n, "WAIT", side, requested=requested))
+        if self.pending is not None and not requested:
             if self.pending.stage == 1 and self.pending.sender != side:
                 self.pending.stage = 2  # answered without ERROR
             elif self.pending.stage == 2 and self.pending.sender == side:
@@ -195,8 +221,9 @@ class GameEngine:
     def timeout(self, side: str) -> List[str]:
         """Rule 3: `side` did not respond in time."""
         self.version += 1
+        self._require_turn(side, "TIMEOUT")
         if side != self.timer_side():
-            raise IllegalMove(f"TIMEOUT for {side}, but {self.timer_side()} is the side that must send")
+            raise IllegalMove(f"TIMEOUT for {side}, but {self.timer_side()} is the side that is timed")
         self.score[side] -= 1
         event = Event(self.next_n, "TIMEOUT", side, note=f"{side} did not respond in time; {side} -1")
         self.events.append(event)
@@ -208,7 +235,7 @@ class GameEngine:
     def _apply_packet(self, side: str, packet: Packet) -> None:
         self.sides[side].on_send(packet.seq, packet.ack, packet.rwnd, packet.length)
         self.sides[other(side)].on_receive(packet.seq, packet.ack, packet.rwnd, packet.length)
-        # the peer answers next; if its window is closed it hands the turn back (WAIT)
+        # the peer answers next; if its window is closed the turn comes back (WAIT)
         self.must_send = other(side)
 
     def _snapshot(self) -> dict:

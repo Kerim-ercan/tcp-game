@@ -35,17 +35,24 @@ python -m tcpgame --role server --player machine --no-traps --no-loss
 python -m tcpgame --role client
 ```
 
-### Demo tips
+### Demo setup: four terminals
 
-- The default response time limit is 60 s (Rule 3). While the instructor dictates packets this can
-  cost points; start the demo with a longer limit, e.g. `--timeout 180` on the **server** (its value
-  is used by both programs).
-- To show the time penalty (case 4), restart with a short limit, e.g.
-  `--timeout 10 --wait-grace 3` on the server.
-- When the other side's window is closed you may type `WAIT` or send a 1-byte zero-window probe
-  (`seq ack rwnd 1`), or `ERROR` if the packet that closed it was impossible; otherwise WAIT is sent
-  automatically after `--wait-grace` seconds (by default the response time limit, so you never lose
-  the chance to send ERROR; you are not penalized while you wait).
+Open these before the demo starts (the first two are auto mode, the last two two-player mode):
+
+```
+python -m tcpgame --role server --timeout 10
+python -m tcpgame --role client --player machine --no-traps --no-loss
+python -m tcpgame --role server --port 5051 --timeout 10
+python -m tcpgame --role client --port 5051
+```
+
+- The time limit starts with the first packet, so the terminals can stay open as long as needed.
+- The machine's longest packet can be set while the game runs: type `len 20` (or only `20`) in the
+  **machine's** terminal. It is used from the machine's next packet on.
+- rwnd = 0: the side whose window is closed sends nothing. The side that closed the window types its
+  next packet whenever it wants; if it does not do so within the time limit, it loses the point.
+- The time limit also runs while somebody explains something; a longer limit is set with `--timeout`
+  on the **server** (its value is used by both programs).
 - There is no undo: a mistyped packet is a real move. Type carefully.
 - If the live graph window causes problems, start with `--no-graph` and type `graph` to save the PNG.
 
@@ -59,9 +66,9 @@ On another computer, use `--host <server IP>` on the client and `--host 0.0.0.0`
 | Option | Meaning |
 |---|---|
 | `--timeout 60` | response time limit in seconds (Rule 3); the server's value is used by both programs |
-| `--wait-grace` | seconds before an automatic WAIT when your window is closed (default: the `--timeout` value); the server's value is used |
+| `--wait-grace` | seconds until the turn goes back by itself when your window is closed (default and maximum: the `--timeout` value); until then you can still send ERROR. The server's value is used |
 | `--port 5050`, `--host 127.0.0.1` | connection address |
-| `--machine-len 10`, `--machine-rwnd 100` | data length / window of the machine's packets |
+| `--machine-len 10`, `--machine-rwnd 100` | longest packet / window of the machine (the length can also be changed during the game) |
 | `--seed N` | repeatable machine behaviour |
 | `--no-graph` | no live timeline window (the PNG is still saved) |
 | `--script FILE` | read this player's moves from a file (see `cases/`) |
@@ -73,7 +80,8 @@ On another computer, use `--host <server IP>` on the client and `--host 0.0.0.0`
 |---|---|
 | `10 20 100 5` | send a packet: seq ack rwnd length (also `seq=10 ack=20 rwnd=100 len=5`) |
 | `ERROR` | the last packet was impossible (sent instead of a packet) |
-| `WAIT` | only when the other side's window is closed: hand the turn back (or send a 1-byte probe) |
+| `len 20` | only in the machine's terminal: the longest packet the machine sends |
+| `WAIT` | never needed: when your window is closed, give the turn back without waiting |
 | `score`, `log`, `graph`, `help` | show the score / all events / save the timeline PNG / help |
 | `quit` | end the game (both programs stop) |
 

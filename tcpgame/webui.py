@@ -177,6 +177,7 @@ class WebUI:
             "must_send": engine.must_send,
             "my_turn": my_turn,
             "can_wait": playing and engine.can_wait(me),
+            "can_take_turn": playing and engine.can_take_turn(me),
             "probe": playing and engine.probe_allowed(me),
             "timer": timer,
             "wait_left": wait_left,

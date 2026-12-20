@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import os
 import queue
+import re
 import sys
 import threading
 import time
@@ -30,12 +31,19 @@ HELP = """\
 commands
   seq ack rwnd len   send a packet, e.g.  10 20 100 5   (or seq=10 ack=20 rwnd=100 len=5)
   ERROR              claim that the last packet was impossible (instead of a packet)
-  WAIT               only when the other side's window is closed: hand the turn back
-                     (or send a 1-byte zero-window probe instead)
   score              show the score          log     show all events
   graph              save the timeline PNG  help    this text
   quit               end the game (both programs stop)
+rwnd = 0: the side whose window is closed sends nothing; the program gives the turn back to
+the side that closed the window. That side can type its next packet at once, and the time
+limit runs for it. (Typing WAIT gives the turn back without waiting; it is never needed.)
 script-only: "sleep N" pauses N seconds before the next line (to test the time limit)
+"""
+
+MACHINE_HELP = """\
+commands of the machine's terminal
+  len N              longest packet the machine sends, from its next packet on (or only: N)
+  score, log, graph, help, quit
 """
 
 
@@ -58,7 +66,8 @@ class Settings:
     player: str = "human"  # human | machine
     timeout: float = 60.0
     # seconds before an automatic WAIT when this side's window is closed; None = the
-    # response time limit, so a blocked player still has the whole limit to send ERROR
+    # response time limit, so a blocked player still has the whole limit to send ERROR.
+    # Never more than the limit: the penalty for the side that closed the window is not delayed.
     wait_grace: Optional[float] = None
     machine: MachineConfig = field(default_factory=MachineConfig)
     machine_delay: float = 0.8
@@ -85,6 +94,8 @@ class App:
         self.lines: "queue.Queue[str]" = queue.Queue()
         self.script: Deque[str] = deque()
         self.hold_until = 0.0
+        self.ready: Optional[Packet] = None  # entered while the blocked peer holds the turn
+        self.ready_n = 0  # the event number the peer had to fill when `ready` was entered
         self.turn_started = time.monotonic()
         self.prompted_for = -1
         self.hash_at: Dict[int, str] = {0: self.engine.history_hash()}
@@ -118,7 +129,7 @@ class App:
         if kind == "PKT":
             body = packet.short()
         elif kind == "WAIT":
-            body = "WAIT  (window closed, turn goes back)"
+            body = "no packet (window closed)"
         elif kind == "ERROR":
             body = "ERROR"
         else:
@@ -147,17 +158,20 @@ class App:
         if self.s.role == "client":  # the server's time settings are used by both sides
             self.s.timeout = float(peer_hello["timeout"])
             self.s.wait_grace = float(peer_hello["wait_grace"])
+        self.s.wait_grace = min(self.s.wait_grace, self.s.timeout)
         players = {self.me: self.s.player, self.peer: peer_hello.get("player", "human")}
         self.players = players
         self.status = "playing"
         self.mode = "auto" if "machine" in players.values() else "two-player"
         self.say(f"connected. mode: {self.mode}  (A: {players['A']}, B: {players['B']})")
-        self.say(f"you are player {self.me}. response time limit: {self.s.timeout:g} s. A sends first.")
+        self.say(f"you are player {self.me}. response time limit: {self.s.timeout:g} s, "
+                 f"from the first packet on. A sends first.")
         if self.machine:
             self.say(f"machine switches: traps={'on' if self.s.machine.traps else 'off'}, "
                      f"pretend loss={'on' if self.s.machine.loss else 'off'}")
+            self.say(f"machine's longest packet: {self.s.machine.length} bytes  (type 'len N' here to change it)")
         self.say(f"start: seq=0 ack=0 rwnd=100 on both sides, score {self.engine.score_text()}")
-        self.say("type 'help' for commands" if not self.machine else "")
+        self.say("type 'help' for commands")
 
     def start_input(self) -> None:
         if self.s.script:
@@ -166,11 +180,12 @@ class App:
                     line = raw.split("#", 1)[0].strip()
                     if line:
                         self.script.append(line)
-        elif not self.machine and (not self.s.gui or sys.stdin.isatty()):
+        elif sys.stdin is not None and (sys.stdin.isatty() or not self.s.gui):
             def reader():
                 for line in sys.stdin:
                     self.lines.put(line.strip())
-                self.lines.put("quit")
+                if not self.machine:  # the machine plays on without a keyboard
+                    self.lines.put("quit")
             threading.Thread(target=reader, daemon=True).start()
 
     # ------------------------------------------------------------------
@@ -187,9 +202,7 @@ class App:
         if self.s.graph:
             from .timeline import Timeline
             self.timeline = Timeline(self.engine, me=self.me, live=True, title=f"TCP Game ({self.mode})")
-        # the first turn is timed from the start of the game, not from the start of the program
-        # (the server may wait a long time for the client to connect)
-        self.turn_started = time.monotonic()
+        self.turn_started = time.monotonic()  # the time limit itself starts with the first packet
         try:
             while self.running:
                 if self.quit_requested:
@@ -199,6 +212,7 @@ class App:
                 self.poll_network()
                 if not self.running:
                     break
+                self.poll_ready()
                 self.poll_input()
                 self.poll_turn()
                 self.poll_timer()
@@ -243,14 +257,14 @@ class App:
     # ------------------------------------------------------------------
     # applying moves (local and remote use the same path)
     # ------------------------------------------------------------------
-    def apply(self, side: str, kind: str, packet: Optional[Packet] = None) -> None:
+    def apply(self, side: str, kind: str, packet: Optional[Packet] = None, requested: bool = False) -> None:
         n = self.engine.next_n
         if kind == "PKT":
             notes = self.engine.send_packet(side, packet)
         elif kind == "ERROR":
             notes = self.engine.send_error(side)
         elif kind == "WAIT":
-            notes = self.engine.send_wait(side)
+            notes = self.engine.send_wait(side, requested)
         else:
             notes = self.engine.timeout(side)
         if kind == "TIMEOUT":
@@ -263,9 +277,10 @@ class App:
         if notes:
             self.send({"type": "RESULT", "n": len(self.engine.events), "score": self.engine.score,
                        "hash": self.engine.history_hash()})
-        self.turn_started = time.monotonic()
+        if kind != "WAIT":  # nothing was sent: the limit still runs from the last packet
+            self.turn_started = time.monotonic()
 
-    def local_move(self, kind: str, packet: Optional[Packet] = None) -> None:
+    def local_move(self, kind: str, packet: Optional[Packet] = None, requested: bool = False) -> None:
         n = self.engine.next_n
         if kind == "PKT":
             message = packet_message(n, packet)
@@ -273,8 +288,10 @@ class App:
             message = {"type": "TIMEOUT", "n": n, "side": self.me}
         else:
             message = {"type": kind, "n": n}
+            if requested:
+                message["requested"] = True
         self.send(message)
-        self.apply(self.me, kind, packet)
+        self.apply(self.me, kind, packet, requested)
 
     # ------------------------------------------------------------------
     def poll_network(self) -> None:
@@ -296,6 +313,9 @@ class App:
                 continue
             if kind == "HELLO":
                 continue
+            if kind == "TURN":
+                self.give_turn(msg["n"])
+                continue
             if msg.get("n") != self.engine.next_n:
                 self.reject(f"out-of-step message ignored (event #{msg.get('n')}, expected #{self.engine.next_n})")
                 continue
@@ -303,7 +323,7 @@ class App:
                 if kind == "PKT":
                     self.apply(self.peer, "PKT", Packet.from_fields(msg))
                 elif kind in ("ERROR", "WAIT"):
-                    self.apply(self.peer, kind)
+                    self.apply(self.peer, kind, requested=kind == "WAIT" and msg.get("requested") is True)
                 elif kind == "TIMEOUT":
                     self.apply(msg.get("side", self.peer), "TIMEOUT")
             except IllegalMove as exc:
@@ -328,11 +348,48 @@ class App:
             self.say(f"   score taken from the server: {self.engine.score_text()}")
 
     # ------------------------------------------------------------------
+    # rwnd = 0: the side that closed the window sends its next packet at once
+    # ------------------------------------------------------------------
+    def take_turn(self, packet: Packet) -> None:
+        """The blocked peer holds the turn but cannot send data. Ask it for the turn and
+        keep the packet until the answer arrives (the machine needs no request: it gives
+        the turn back, or answers ERROR, by itself)."""
+        if self.ready is not None:
+            self.say("!! your next packet is already on its way")
+            return
+        self.ready, self.ready_n = packet, self.engine.next_n
+        if self.players.get(self.peer) != "machine":
+            self.send({"type": "TURN", "n": self.ready_n})
+
+    def give_turn(self, n: int) -> None:
+        """The peer asks for the turn. An old request (we have already moved) is ignored."""
+        if n != self.engine.next_n or not self.my_turn() or not self.engine.can_wait(self.me):
+            return
+        if self.machine or (self.script and _move_for_closed_window(self.script[0])):
+            return  # the machine or the script is about to move itself
+        self.local_move("WAIT", requested=True)
+
+    def poll_ready(self) -> None:
+        if self.ready is None or self.engine.next_n == self.ready_n:
+            return
+        packet, self.ready = self.ready, None
+        if self.my_turn() and self.engine.next_n == self.ready_n + 1 and self.engine.events[-1].kind == "WAIT":
+            self.local_move("PKT", packet)
+        else:
+            self.say(f"!! your packet was not sent: {self.peer} moved first")
+
+    # ------------------------------------------------------------------
     def my_turn(self) -> bool:
         return self.engine.must_send == self.me
 
     def poll_turn(self) -> None:
-        if not self.my_turn() or not self.running:
+        if not self.running:
+            return
+        if not self.my_turn():
+            if self.engine.can_take_turn(self.me) and not self.machine and self.prompted_for != self.engine.next_n:
+                self.prompted_for = self.engine.next_n
+                self.say(f"-- {self.peer}'s window is closed, it cannot send data. You ({self.me}) send the next "
+                         f"packet; the time limit runs for you")
             return
         if self.machine:
             if time.monotonic() - self.turn_started >= self.s.machine_delay:
@@ -342,10 +399,11 @@ class App:
         if self.prompted_for != self.engine.next_n:
             self.prompted_for = self.engine.next_n
             if self.engine.can_wait(self.me):
-                self.say(f"-- your turn ({self.me}): the other side's window is closed. ERROR if the last packet was "
-                         f"impossible, a 1-byte zero-window probe, or WAIT (automatic in {self.s.wait_grace:g} s)")
+                self.say(f"-- your turn ({self.me}): the window is closed, send nothing (or ERROR if the last packet "
+                         f"was impossible). {self.peer} must send the next packet")
             elif self.engine.probe_allowed(self.me):
-                self.say(f"-- your turn ({self.me}): both windows are closed; you may send a 1-byte probe, or ERROR")
+                self.say(f"-- your turn ({self.me}): both windows are closed and the turn came back to you: reopen your "
+                         f"window with a 1-byte packet, or ERROR")
             else:
                 self.say(f"-- your turn ({self.me}): enter seq ack rwnd len, or ERROR")
         if self.engine.can_wait(self.me) and time.monotonic() - self.turn_started >= self.s.wait_grace:
@@ -385,7 +443,7 @@ class App:
     def handle_line(self, line: str) -> None:
         word = line.strip().lower()
         if word in ("help", "?"):
-            self.say(HELP)
+            self.say(MACHINE_HELP if self.machine else HELP)
         elif word == "score":
             self.say(f"score {self.engine.score_text()}   next to send: {self.engine.must_send}")
         elif word == "log":
@@ -398,8 +456,18 @@ class App:
         elif word in ("quit", "exit"):
             self.send({"type": "BYE"})
             self.running = False
+        elif self.machine:
+            self.set_machine_length(word)
         elif not self.my_turn():
-            self.say(f"!! not your turn: waiting for {self.peer}")
+            if word in ("error", "wait") or not self.engine.can_take_turn(self.me):
+                self.say(f"!! not your turn: waiting for {self.peer}")
+                return
+            try:
+                packet = parse_packet_input(line)
+            except ValueError as exc:
+                self.say(f"!! {exc}   (type 'help')")
+                return
+            self.take_turn(packet)
         elif word == "error":
             self.local_move("ERROR")
         elif word == "wait":
@@ -415,8 +483,19 @@ class App:
                 return
             self.local_move("PKT", packet)
 
+    def set_machine_length(self, word: str) -> None:
+        """The machine's terminal: "len 20" or "20" sets the longest packet it sends."""
+        match = re.fullmatch(r"(?:len(?:gth)?\s*=?\s*)?(\d+)", word)
+        if match is None or int(match.group(1)) < 1:
+            self.say("!! this side is played by the machine; type 'len N' (N >= 1) to set its longest packet, or 'help'")
+            return
+        self.machine.config.length = int(match.group(1))
+        self.say(f"machine's longest packet: {self.machine.config.length} bytes, from its next packet on")
+
     def poll_timer(self) -> None:
-        if not self.running or self.engine.timer_side() != self.me or self.machine:
+        # only the side that holds the turn creates events; while the blocked peer holds it,
+        # the peer's automatic WAIT at the end of the limit comes first
+        if not self.running or self.machine or not self.my_turn() or self.engine.timer_side() != self.me:
             return
         if time.monotonic() - self.turn_started >= self.s.timeout:
             self.local_move("TIMEOUT")

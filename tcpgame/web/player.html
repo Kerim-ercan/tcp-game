@@ -293,15 +293,17 @@ function render() {
     else if (kind === "script") { title = "The script is playing…"; }
     else if (S.can_wait) {
       t.classList.add("warn"); title = "Your turn · the other side's window is closed";
-      hint = "You cannot send new data. Press WAIT to hand the turn back" +
-             (S.wait_left != null ? ` (automatic in ${Math.ceil(S.wait_left - (performance.now() - fetchedAt) / 1000)} s)` : "") +
-             ", send a 1-byte zero-window probe (len 1), or ERROR if the last packet was impossible.";
+      hint = `Send nothing, or ERROR if the last packet was impossible. Player ${peer} must send the next packet` +
+             (S.wait_left != null ? ` (the turn goes back by itself in ${Math.ceil(S.wait_left - (performance.now() - fetchedAt) / 1000)} s; WAIT gives it back now).` : ".");
     } else if (S.probe) {
       t.classList.add("warn"); title = "Your turn · both windows are closed";
-      hint = "You may send a 1-byte probe (len 1), or ERROR.";
+      hint = "The turn came back to you: reopen your window with a 1-byte packet (len 1), or ERROR.";
     } else {
       t.classList.add("mine"); title = "Your turn"; hint = "Send a packet, or ERROR if the last packet was impossible.";
     }
+  } else if (S.can_take_turn && kind === "human") {
+    t.classList.add("mine"); title = `Your turn · player ${peer}'s window is closed`;
+    hint = `Player ${peer} cannot send data, so you send the next packet. The time limit runs for you.`;
   } else {
     title = `Waiting for ${peer}…`;
     hint = S.players[peer] === "machine" ? "The machine answers in a moment." : `Player ${peer} is choosing a move.`;
@@ -334,8 +336,9 @@ function render() {
 
   // controls
   const canPlay = S.status === "playing" && S.my_turn && kind === "human";
-  // a closed window still allows a 1-byte zero-window probe (rule V7), so Send stays enabled
-  $("btnSend").disabled = !canPlay;
+  // Send stays enabled when the window is closed (an impossible packet is a legal trap), and the
+  // side that closed the other side's window may send its next packet at once
+  $("btnSend").disabled = !(canPlay || (S.status === "playing" && S.can_take_turn && kind === "human"));
   $("btnError").disabled = !canPlay;
   $("btnWait").disabled = !canPlay || !S.can_wait;
   $("btnFill").disabled = !canPlay;
@@ -426,7 +429,7 @@ function drawTimeline() {
       if (e.retransmission) { col = C.retx; key = "retx"; label += "  (retransmission)"; }
       if (e.probe) { col = C.probe; key = "probe"; label += "  (probe)"; }
     } else if (e.kind === "ERROR") { col = C.err; key = "err"; label = "ERROR"; }
-    else if (e.kind === "WAIT") { col = C.warn; key = "warn"; dash = "6 4"; label = "WAIT (window closed)"; }
+    else if (e.kind === "WAIT") { col = C.warn; key = "warn"; dash = "6 4"; label = "no packet (window closed)"; }
     if (e.cancelled) { col = C.cancel; key = "cancel"; dash = "6 4"; }
 
     if (e.kind === "TIMEOUT") {

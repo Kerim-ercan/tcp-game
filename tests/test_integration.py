@@ -8,6 +8,8 @@ import os
 import socket
 import subprocess
 import sys
+import threading
+import time
 
 import pytest
 
@@ -109,8 +111,6 @@ def test_blocked_player_keeps_the_whole_limit_for_error(tmp_path):
     answers ERROR after 6 s: later than the old fixed 5 s automatic WAIT, but within the
     8 s limit. The automatic WAIT must not take that ERROR away (Scenario 1, B +1)."""
     import queue
-    import threading
-    import time
 
     a_script = tmp_path / "A.txt"
     a_script.write_text("0 0 100 10\n10 10 0 10\n10 10 100 10\n")
@@ -168,39 +168,166 @@ def test_blocked_player_keeps_the_whole_limit_for_error(tmp_path):
     assert not any(e["kind"] == "WAIT" for e in events["A"]["events"])
 
 
-def test_first_turn_is_timed_from_the_connection(tmp_path):
-    """The server waits 4 s for the client, longer than the 3 s limit. A's first turn must be
-    timed from the connection, not from the start of the server program: no TIMEOUT for A."""
-    import time
+class Player:
+    """One real program, typed into like a terminal."""
 
-    port = str(free_port())
-    common = [sys.executable, "-m", "tcpgame", "--port", port, "--no-graph"]
-    env = dict(os.environ, MPLBACKEND="Agg")
-    server = subprocess.Popen(common + ["--role", "server", "--out", str(tmp_path / "A"), "--timeout", "3"],
-                              cwd=ROOT, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                              stderr=subprocess.STDOUT, text=True, bufsize=1)
-    client = None
-    try:
-        time.sleep(4)
-        client = subprocess.Popen(common + ["--role", "client", "--out", str(tmp_path / "B")],
-                                  cwd=ROOT, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                  stderr=subprocess.STDOUT, text=True)
-        out = []
-        deadline = time.monotonic() + 20
-        while time.monotonic() < deadline:
-            line = server.stdout.readline()
-            out.append(line)
-            if "connected." in line:
-                break
-        time.sleep(1)  # A is thinking, well within the 3 s limit
-        server.stdin.write("quit\n")
-        server.stdin.flush()
-        rest, _ = server.communicate(timeout=20)
-        client.communicate(timeout=20)
-    finally:
-        for p in (server, client):
-            if p is not None and p.poll() is None:
-                p.kill()
-    with open(tmp_path / "A" / "events.json") as fh:
-        events = json.load(fh)["events"]
-    assert not any(e["kind"] == "TIMEOUT" for e in events), "".join(out) + rest
+    def __init__(self, tmp_path, side, port, *extra):
+        self.out = tmp_path / side
+        self.lines = []  # (time, text)
+        self.changed = threading.Condition()
+        role = "server" if side == "A" else "client"
+        self.proc = subprocess.Popen(
+            [sys.executable, "-m", "tcpgame", "--port", port, "--no-graph", "--role", role, "--out", str(self.out), *extra],
+            cwd=ROOT, env=dict(os.environ, MPLBACKEND="Agg"), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT, text=True, bufsize=1)
+        threading.Thread(target=self._read, daemon=True).start()
+
+    def _read(self):
+        for line in self.proc.stdout:
+            with self.changed:
+                self.lines.append((time.monotonic(), line.rstrip()))
+                self.changed.notify_all()
+
+    def text(self):
+        return "\n".join(line for _, line in self.lines)
+
+    def type(self, line):
+        self.proc.stdin.write(line + "\n")
+        self.proc.stdin.flush()
+
+    def wait(self, text, count=1, seconds=20):
+        """Time at which `text` was printed for the count-th time."""
+        deadline = time.monotonic() + seconds
+        with self.changed:
+            while True:
+                found = [t for t, line in self.lines if text in line]
+                if len(found) >= count:
+                    return found[count - 1]
+                left = deadline - time.monotonic()
+                assert left > 0, f"no {text!r} (x{count}) in:\n" + self.text()
+                self.changed.wait(left)
+
+
+@pytest.fixture
+def play_live(tmp_path):
+    players = []
+
+    def start(server=(), client=()):
+        port = str(free_port())
+        players.append(Player(tmp_path, "A", port, *server))
+        players.append(Player(tmp_path, "B", port, *client))
+        for p in players:
+            p.wait("connected.")
+        return players
+
+    def finish():
+        players[0].type("quit")
+        games = []
+        for p in players:
+            p.proc.wait(timeout=20)
+            with open(p.out / "events.json") as fh:
+                games.append(json.load(fh))
+        assert games[0] == games[1], "both programs must record the same game"
+        return games[0]
+
+    start.finish = finish
+    yield start
+    for p in players:
+        if p.proc.poll() is None:
+            p.proc.kill()
+
+
+def move(player, number, line):
+    """Type a move and wait until it is event number `number` in the player's own log."""
+    player.type(line)
+    player.wait(f"#{number:<3} ")
+
+
+def test_time_limit_starts_with_the_first_packet(play_live):
+    """The terminals are open long before the demo starts: nobody may lose points for that."""
+    a, b = play_live(server=["--timeout", "2"])
+    time.sleep(5)  # more than two limits
+    move(a, 1, "0 0 100 10")
+    sent = b.wait("#1 ")
+    penalty = b.wait("TIMEOUT: B did not respond")  # from now on the limit runs
+    game = play_live.finish()
+    assert 1.8 <= penalty - sent <= 3.0
+    assert not any(e["side"] == "A" and e["kind"] == "TIMEOUT" for e in game["events"])
+
+
+def close_b_window(a, b):
+    """A accepts 100 bytes and advertises rwnd 0 (packet 5)."""
+    move(a, 1, "0 0 100 10")
+    b.wait("#1 ")
+    move(b, 2, "0 10 100 60")
+    a.wait("#2 ")
+    move(a, 3, "10 60 40 10")
+    b.wait("#3 ")
+    move(b, 4, "60 20 100 40")
+    a.wait("#4 ")
+    move(a, 5, "20 100 0 10")
+
+
+def test_rwnd_zero_penalty_comes_after_one_limit(play_live):
+    """With the default settings the side that closed the window loses the point after one
+    time limit, not two."""
+    a, b = play_live(server=["--timeout", "3"])
+    close_b_window(a, b)
+    closed = a.wait("#5 ")
+    penalty = a.wait("TIMEOUT: A did not respond")
+    a.type("30 100 50 10")  # A can still reopen its window
+    b.wait("seq=30 ack=100 rwnd=50")
+    game = play_live.finish()
+    assert 2.8 <= penalty - closed <= 4.0, a.text()
+    assert game["score"] == {"A": -1, "B": 0}
+
+
+def test_rwnd_zero_closer_types_its_next_packet_at_once(play_live):
+    """No WAIT has to be typed by anyone, and the blocked side can still answer with ERROR."""
+    a, b = play_live(server=["--timeout", "30"])
+    close_b_window(a, b)
+    a.type("30 100 0 10")  # still closed
+    b.wait("seq=30 ack=100 rwnd=0")
+    a.type("45 100 50 10")  # impossible: seq must be 40
+    b.wait("seq=45 ack=100 rwnd=50")
+    b.type("ERROR")
+    a.wait("scenario 1")
+    a.type("40 100 50 10")
+    b.wait("seq=40 ack=100 rwnd=50")
+    b.type("100 50 100 50")
+    a.wait("seq=100 ack=50 rwnd=100 len=50")
+    game = play_live.finish()
+    assert "!!" not in a.text() + b.text(), a.text() + b.text()
+    assert game["score"] == {"A": 0, "B": 1}
+
+
+def test_packet_out_of_turn_is_still_rejected(play_live):
+    a, b = play_live()
+    b.type("0 0 100 10")
+    b.wait("not your turn")
+    move(a, 1, "0 0 100 10")
+    a.type("10 0 100 10")
+    a.wait("not your turn")
+    assert len(play_live.finish()["events"]) == 1
+
+
+def test_machine_length_is_set_while_the_game_runs(play_live):
+    a, b = play_live(server=["--timeout", "30"], client=["--player", "machine", "--no-traps", "--no-loss",
+                                                         "--machine-delay", "0.05"])
+    b.type("len 30")
+    b.wait("longest packet: 30 bytes, from")
+    move(a, 1, "0 0 100 10")
+    a.wait("seq=0 ack=10 rwnd=100 len=30")
+    b.type("0 0 100 10")  # nobody can play for the machine
+    b.wait("played by the machine")
+    b.type("70")
+    b.wait("longest packet: 70 bytes, from")
+    move(a, 3, "10 30 70 100")
+    a.wait("seq=30 ack=110 rwnd=100 len=70")
+    move(a, 5, "110 100 0 100")  # fills the machine's window and closes its own: both are closed
+    a.wait("#6 ")
+    a.type("210 100 25 1")
+    a.wait("seq=100 ack=211 rwnd=100 len=25")  # min(70, 25)
+    game = play_live.finish()
+    assert game["events"][5]["kind"] == "WAIT"  # the machine sent nothing
+    assert game["score"] == {"A": 0, "B": 0}

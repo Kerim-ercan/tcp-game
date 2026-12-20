@@ -1,6 +1,6 @@
 # Case 4 - flow control: small window, rwnd = 0, time penalty.
 # Run with a short time limit (server --timeout 3 --wait-grace 1).
-# A closes its window, B cannot send and hands the turn back (WAIT);
+# A closes its window, B cannot send and sends nothing (WAIT gives the turn back at once);
 # A, the side that closed the window, does not respond in time and loses 1 point.
 # Expected score A -1 : 0 B
 0 0 100 10

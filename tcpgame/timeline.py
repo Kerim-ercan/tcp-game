@@ -8,8 +8,8 @@ is a slanted arrow labelled with its four values.
   red        ERROR
   grey/dash  cancelled packet (shown only after its scenario is finished,
              so the graph never reveals an open trap)
-WAIT and TIMEOUT are written next to the side's line; outcomes and score
-changes are written in the right margin.
+A turn without a packet (WAIT: window closed) and TIMEOUT are written next to
+the side's line; outcomes and score changes are written in the right margin.
 """
 
 from __future__ import annotations
@@ -136,7 +136,7 @@ class Timeline:
                 ax.text(x1 + (0.06 if x1 > x0 else -0.06), y - SLANT, "x", color="#d62728", fontsize=12,
                         ha="center", va="center", fontweight="bold")
         elif event.kind == "WAIT":
-            ax.text(x0 + (0.04 if event.side == "A" else -0.04), y - SLANT / 2, "WAIT (window closed)",
+            ax.text(x0 + (0.04 if event.side == "A" else -0.04), y - SLANT / 2, "no packet (window closed)",
                     ha="left" if event.side == "A" else "right", va="center", fontsize=8, color="#8c564b",
                     style="italic")
         elif event.kind == "TIMEOUT":
